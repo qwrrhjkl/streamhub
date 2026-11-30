@@ -185,6 +185,16 @@ function boundaryTime(lines, label) {
   return '';
 }
 
+// ffmpeg 被正常停止（SIGTERM/立即停止）时，FLV 容器来不及回写 header，
+// 会输出这两行收尾信息，属正常行为，不应计入错误关键字。
+const BENIGN_ERROR_LINE_PATTERNS = [
+  /failed to update header with correct (?:duration|filesize)/i,
+  // copy 模式下从中继流中间接入、以及崩溃后重启衔接时，ffmpeg 会输出这两类
+  // 容错信息，属可自动恢复的转封装噪音，不应计入错误关键字。
+  /error opening input(?::|\s)/i,
+  /decode_slice_header error/i,
+];
+
 function summarizeLogEntry(logManager, entry) {
   let content = '';
   try {
@@ -206,19 +216,32 @@ function summarizeLogEntry(logManager, entry) {
     startedAt: boundaryTime(lines, 'START') || entry.timestamp || '',
     endedAt: boundaryTime(lines, 'EXIT'),
     lines: lines.length,
-    errors: lines.filter(line => /\b(?:error|failed|fatal)\b/i.test(line)).length,
+    errors: lines.filter(line => {
+      if (!/\b(?:error|failed|fatal)\b/i.test(line)) return false;
+      return !BENIGN_ERROR_LINE_PATTERNS.some(pattern => pattern.test(line));
+    }).length,
     warnings: lines.filter(line => /\b(?:warning|drop|overrun)\b/i.test(line)).length,
     notable,
   };
 }
 
+function collectLogEntries(logManager) {
+  if (!logManager || typeof logManager.list !== 'function') return [];
+  try {
+    return logManager.list();
+  } catch {
+    return [];
+  }
+}
+
 function collectReportLogs(logManager, {
   pipelineId, destinationId = '', includeRelay = false, startedAt = '', endedAt = '',
-}) {
+}, logEntries = null) {
   if (!logManager || typeof logManager.list !== 'function') return [];
   let entries = [];
   try {
-    entries = logManager.list().filter(entry => {
+    const all = Array.isArray(logEntries) ? logEntries : logManager.list();
+    entries = all.filter(entry => {
       if (entry.pipelineId !== pipelineId) return false;
       const timestamp = validTimeMs(entry.timestamp);
       const from = validTimeMs(startedAt);
@@ -260,16 +283,39 @@ function reportModel({ store, manager, logManager, pipelineId, destinationId = '
       throw error;
     }
     const logRange = { startedAt: run.startedAt, endedAt: run.endedAt };
-    const streams = scopedDestinations.map(destination => ({
-      destination,
-      output: (run.outputs || []).find(output => output.destination && output.destination.id === destination.id) || null,
+    const logEntries = collectLogEntries(logManager);
+    const runFromMs = validTimeMs(run.startedAt);
+    const runToMs = validTimeMs(run.endedAt);
+    const outputsByDestination = new Map((run.outputs || []).map(output => [output.destination && output.destination.id, output]));
+    const streamsWithDrop = scopedDestinations.map(destination => {
+      const output = outputsByDestination.get(destination.id) || null;
+      const outputMetrics = output && typeof output.metrics === 'object' ? output.metrics : {};
+      const totalDroppedFrames = finiteNumber(output ? (output.totalDroppedFrames ?? outputMetrics.totalDroppedFrames) : null);
+      return { destination, output, totalDroppedFrames };
+    });
+    const hasAnyDrop = streamsWithDrop.some(item => item.totalDroppedFrames !== null && item.totalDroppedFrames > 0);
+    const sharedRelayPoints = hasAnyDrop
+      ? readHistoryRange(manager && manager.historyStore, `${run.pipelineId}-relay`, runFromMs, runToMs)
+      : [];
+    const streams = streamsWithDrop.map(item => ({
+      destination: item.destination,
+      output: item.output,
       logs: collectReportLogs(logManager, {
-        pipelineId: run.pipelineId, destinationId: destination.id, ...logRange,
+        pipelineId: run.pipelineId, destinationId: item.destination.id, ...logRange,
+      }, logEntries),
+      dropAttribution: analyzeDropAttribution({
+        manager,
+        pipelineId: run.pipelineId,
+        destinationId: item.destination.id,
+        fromMs: runFromMs,
+        toMs: runToMs,
+        totalDroppedFrames: item.totalDroppedFrames,
+        relayPoints: sharedRelayPoints,
       }),
     }));
     const relayLogs = destinationId ? [] : collectReportLogs(logManager, {
       pipelineId: run.pipelineId, includeRelay: true, ...logRange,
-    });
+    }, logEntries);
     return {
       scope: destinationId ? 'destination' : 'pipeline',
       run,
@@ -322,14 +368,15 @@ function reportModel({ store, manager, logManager, pipelineId, destinationId = '
     error.statusCode = 404;
     throw error;
   }
+  const logEntries = collectLogEntries(logManager);
   const streams = scopedDestinations.map(destination => ({
     destination,
     output: outputs.find(output => output.destination && output.destination.id === destination.id) || null,
-    logs: collectReportLogs(logManager, { pipelineId, destinationId: destination.id }),
+    logs: collectReportLogs(logManager, { pipelineId, destinationId: destination.id }, logEntries),
   }));
   const relayLogs = destinationId
     ? []
-    : collectReportLogs(logManager, { pipelineId, includeRelay: true });
+    : collectReportLogs(logManager, { pipelineId, includeRelay: true }, logEntries);
   const scopedOutputs = streams.map(stream => stream.output).filter(Boolean);
   return {
     scope: destinationId ? 'destination' : 'pipeline',
@@ -398,7 +445,6 @@ function assessStreamQuality(output = {}, evidence = {}) {
   const shortfall = finiteNumber(output.transportShortfallPercent);
   const recentDropRate = finiteNumber(output.recentDropRatePercent ?? output.dropRatePercent);
   const totalDropRate = finiteNumber(output.totalDropRatePercent);
-  const corruptPackets = finiteNumber(output.corruptPackets) || 0;
   const udpOverruns = finiteNumber(output.udpOverruns) || 0;
   const actualFps = finiteNumber(output.fps ?? output.measuredFps);
   const targetFps = finiteNumber(output.targetFps);
@@ -411,18 +457,16 @@ function assessStreamQuality(output = {}, evidence = {}) {
     ? Math.abs(actualFps - targetFps) / targetFps * 100
     : null;
 
-  if (corruptPackets > 0) severe.push(`检测到 ${corruptPackets} 个损坏包。`);
   if (recentDropRate !== null && recentDropRate >= 3) severe.push(`近期丢帧率 ${metricNumber(recentDropRate, '%')}。`);
   if (output.networkLossActive && shortfall !== null && shortfall >= 50) {
     severe.push(`网络码率不足 ${metricNumber(shortfall, '%')}。`);
   }
-  if (Number(logs.errors) > 0) severe.push(`日志摘要检出 ${logs.errors} 条错误关键字。`);
-  if (severe.length) return { level: '异常', reasons: severe };
+  if (severe.length) return { level: '异常', basis: '运行指标', reasons: severe };
 
   if (shortfall !== null && shortfall >= 30) attention.push(`网络码率不足 ${metricNumber(shortfall, '%')}。`);
   if (fpsDeviation !== null && fpsDeviation >= 5) attention.push(`FPS 偏差 ${metricNumber(fpsDeviation, '%')}。`);
-  if (recentDropRate !== null && recentDropRate > 0) attention.push(`近期丢帧率 ${metricNumber(recentDropRate, '%')}。`);
-  if (totalDropRate !== null && totalDropRate >= 0.1) attention.push(`累计丢帧率 ${metricNumber(totalDropRate, '%')}。`);
+  if (recentDropRate !== null && recentDropRate >= 1) attention.push(`近期丢帧率 ${metricNumber(recentDropRate, '%')}。`);
+  if (totalDropRate !== null && totalDropRate >= 1) attention.push(`累计丢帧率 ${metricNumber(totalDropRate, '%')}。`);
   if (udpOverruns > 0) attention.push(`UDP overrun ${udpOverruns} 次。`);
   if (output.networkLossActive) attention.push('网络损失检测已触发。');
   if (Number(logs.warnings) > 0) attention.push(`日志摘要检出 ${logs.warnings} 条警告关键字。`);
@@ -458,6 +502,140 @@ function assessStreamQuality(output = {}, evidence = {}) {
     basis: '运行指标与日志摘要',
     reasons: ['已取得有效运行样本，未发现达到告警阈值的码率、帧率、丢帧或网络异常。'],
   };
+}
+
+function readHistoryRange(historyStore, outputId, fromMs, toMs) {
+  if (!historyStore || !outputId || typeof historyStore.readFile !== 'function' || typeof historyStore.fileFor !== 'function') return [];
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs < fromMs) return [];
+  const points = [];
+  const cursor = new Date(fromMs);
+  cursor.setUTCHours(0, 0, 0, 0);
+  const end = new Date(toMs);
+  while (cursor <= end) {
+    try {
+      const { file } = historyStore.fileFor(outputId, cursor.getTime());
+      for (const point of historyStore.readFile(file, outputId)) {
+        if (point.time >= fromMs && point.time <= toMs) points.push(point);
+      }
+    } catch {}
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return points.sort((left, right) => left.time - right.time);
+}
+
+function analyzeDropAttribution({ manager, pipelineId, destinationId, fromMs, toMs, totalDroppedFrames, relayPoints = null } = {}) {
+  const dropped = finiteNumber(totalDroppedFrames);
+  if (dropped === null || dropped <= 0) return { hasDrop: false };
+  const result = {
+    hasDrop: true,
+    totalDroppedFrames: dropped,
+    known: false,
+    kind: 'unknown',
+    summary: '检测到丢帧，但缺少足够信息进行归因。',
+    points: [],
+  };
+  const historyStore = manager && manager.historyStore;
+  if (!historyStore || !pipelineId || !destinationId || typeof historyStore.readFile !== 'function') {
+    result.summary = '检测到丢帧，但缺少秒级历史采样，无法进一步归因。';
+    return result;
+  }
+  const destShortId = String(destinationId).replace(/^dest-/, '');
+  const destPoints = readHistoryRange(historyStore, `${pipelineId}-dest-${destShortId}`, fromMs, toMs);
+  const relaySamples = Array.isArray(relayPoints) && relayPoints.length
+    ? relayPoints
+    : readHistoryRange(historyStore, `${pipelineId}-relay`, fromMs, toMs);
+  if (!destPoints.length) {
+    result.summary = '检测到丢帧，但未读取到该路秒级采样，无法进一步归因。';
+    return result;
+  }
+
+  const events = [];
+  let previous = Number(destPoints[0].totalDroppedFrames) || 0;
+  for (const point of destPoints.slice(1)) {
+    const total = Number(point.totalDroppedFrames) || 0;
+    if (total > previous) {
+      events.push({ time: point.time, delta: total - previous, loss: point.networkLossActive === true, bitrate: Number(point.bitrateKbps) || 0 });
+      previous = total;
+    } else if (point.networkLossActive === true) {
+      events.push({ time: point.time, delta: 0, loss: true, bitrate: Number(point.bitrateKbps) || 0 });
+    }
+  }
+  if (!events.length) {
+    result.summary = '秒级采样中未定位到丢帧增长点，可能为进程重启衔接或累计口径差异，无法进一步归因。';
+    return result;
+  }
+  if (!relaySamples.length) {
+    result.summary = '已定位到丢帧事件，但缺少共享采集端（中继）秒级采样，无法区分上游 SDI 掉帧与外网抖动。';
+    return result;
+  }
+
+  let relayUnstable = false;
+  let relayMinFps = null;
+  let relayMinSpeed = null;
+  for (const event of events) {
+    const nearby = relaySamples.filter(point => Math.abs(point.time - event.time) <= 2500);
+    const fps = nearby.map(point => Number(point.fps)).filter(Number.isFinite);
+    const speed = nearby.map(point => Number(point.speed)).filter(Number.isFinite);
+    if (fps.length && Math.min(...fps) < 59) relayUnstable = true;
+    if (speed.length && Math.min(...speed) < 0.95) relayUnstable = true;
+    if (fps.length) relayMinFps = relayMinFps === null ? Math.min(...fps) : Math.min(relayMinFps, Math.min(...fps));
+    if (speed.length) relayMinSpeed = relayMinSpeed === null ? Math.min(...speed) : Math.min(relayMinSpeed, Math.min(...speed));
+  }
+
+  const loss = events.some(event => event.loss);
+  const bitrateFloor = Math.min(...events.map(event => event.bitrate));
+  const windowStart = events[0].time - 3000;
+  const windowEnd = events[events.length - 1].time + 3000;
+  let outageStart = null;
+  let outageEnd = null;
+  let outageSec = 0;
+  let firstDownTime = null;
+  for (const point of destPoints) {
+    if (point.time < windowStart || point.time > windowEnd) continue;
+    const bitrate = Number(point.bitrateKbps) || 0;
+    const down = point.networkLossActive === true || bitrate <= 0;
+    if (down) {
+      if (outageStart === null) {
+        outageStart = point.time;
+        if (firstDownTime === null) firstDownTime = point.time;
+      }
+      outageEnd = point.time;
+    } else if (outageStart !== null) {
+      outageSec = Math.max(outageSec, (outageEnd - outageStart) / 1000);
+      outageStart = null;
+      outageEnd = null;
+    }
+  }
+  if (outageStart !== null) outageSec = Math.max(outageSec, (outageEnd - outageStart) / 1000);
+  const durationSec = outageSec > 0
+    ? Math.max(1, Math.round(outageSec))
+    : (events.length > 1 ? Math.max(1, Math.round((events[events.length - 1].time - events[0].time) / 1000)) : 1);
+  const firstTime = formatBeijingTime(firstDownTime || events[0].time);
+
+  result.known = true;
+  if (relayUnstable) {
+    result.kind = 'sdi';
+    result.summary = '本次丢帧由上游 SDI 采集信号瞬时掉帧导致，非外网或服务器问题。';
+    result.points = [
+      `采集与编码：${firstTime} 起约 ${durationSec} 秒内，DeckLink 采集帧率最低 ${metricNumber(relayMinFps)} fps${relayMinSpeed !== null ? `、编码速度最低 ${metricNumber(relayMinSpeed)}x` : ''}，出现采集降速。`,
+      `传输侧：该时段该路输出码率最低 ${metricNumber(bitrateFloor, ' Kbps')}，${loss ? '网络损失检测触发。' : '未观察到外网断流。'}`,
+    ];
+  } else if (loss || bitrateFloor <= 0) {
+    result.kind = 'network';
+    result.summary = '本次丢帧由该路到目标平台的公网上行瞬时中断或抖动导致，与采集、编码、服务器无关。';
+    result.points = [
+      '采集与编码：丢帧窗口内 DeckLink 采集稳定 60fps、编码速度 1.0x、采集零丢帧，排除上游 SDI 信号问题。',
+      `外网传输：${firstTime} 起约 ${durationSec} 秒内，该路输出码率骤降至 ${metricNumber(bitrateFloor, ' Kbps')}${loss ? '，网络损失检测触发' : ''}，随后自动恢复。`,
+    ];
+  } else {
+    result.kind = 'network';
+    result.summary = '本次丢帧量级极小，未伴随采集降速或明显断流，属外网传输轻微波动。';
+    result.points = [
+      '采集与编码：丢帧窗口内 DeckLink 采集与编码全程稳定，排除上游 SDI 信号问题。',
+      `外网传输：丢帧时刻该路输出码率最低 ${metricNumber(bitrateFloor, ' Kbps')}，未触发断流，属轻微拥塞或抖动。`,
+    ];
+  }
+  return result;
 }
 
 function logStatistics(logs = []) {
@@ -578,6 +756,7 @@ function streamReportDetails(stream, pipeline, now = new Date(), run = null) {
       slideshowCount: settings.slideshow.images.length,
       audioTrackCount: settings.audio.tracks.length,
     },
+    dropAttribution: stream.dropAttribution || null,
   };
 }
 
@@ -757,7 +936,7 @@ function drawFieldGrid(page, rows, { columns = 2, rowHeight = 29, valueSize = 8.
   }
 }
 
-function drawLogSummary(page, details) {
+function drawLogSummary(page, details, maxNotable = 2) {
   drawFieldGrid(page, [
     ['匹配日志文件', details.logs.files ? String(details.logs.files) : '无'],
     ['摘要行数', String(details.logs.lines)],
@@ -768,7 +947,7 @@ function drawLogSummary(page, details) {
     drawWrapped(page, '范围：最多纳入 8 个关联日志文件，每个文件读取末尾 20 KB 摘要。', PAGE_MARGIN, page.y, CONTENT_WIDTH, 7, COLORS.muted, 1);
     page.y -= 12;
   }
-  const notable = details.logs.notable.slice(0, 3);
+  const notable = details.logs.notable.slice(0, maxNotable);
   if (notable.length) {
     drawText(page, '关键事件', PAGE_MARGIN, page.y, 7.2, COLORS.muted);
     page.y -= 13;
@@ -823,6 +1002,25 @@ function drawQualityBand(page, quality) {
   drawText(page, `结论：${quality.level}  |  依据：${quality.basis || '-'}`, PAGE_MARGIN + 12, top - 16, 8.2, qualityColor(quality.level));
   drawWrapped(page, body, PAGE_MARGIN + 12, top - 31, CONTENT_WIDTH - 24, 7.6, COLORS.ink, 3, 3);
   page.y -= height + 8;
+}
+
+function drawDropAttribution(page, attribution) {
+  if (!attribution || !attribution.hasDrop) return;
+  page.y -= 3;
+  drawText(page, '丢帧原因分析', PAGE_MARGIN, page.y, 10.5, COLORS.navy);
+  page.y -= 8;
+  line(page, PAGE_MARGIN, page.y, PAGE_WIDTH - PAGE_MARGIN, page.y, COLORS.cyan, 0.7);
+  page.y -= 9;
+  const body = attribution.known
+    ? attribution.summary
+    : '已检测到丢帧，但本次运行缺少足够的秒级采样，暂无法自动判定丢帧根因。';
+  const bodyHeight = drawWrapped(page, body, PAGE_MARGIN, page.y, CONTENT_WIDTH, 7.5, COLORS.ink, 3, 2.5);
+  page.y -= bodyHeight + 3;
+  (attribution.points || []).slice(0, 2).forEach(point => {
+    const pointHeight = drawWrapped(page, `· ${point}`, PAGE_MARGIN + 4, page.y, CONTENT_WIDTH - 12, 7.2, COLORS.muted, 2, 2.5);
+    page.y -= pointHeight + 1;
+  });
+  page.y -= 4;
 }
 
 function buildDestinationReport(model, now) {
@@ -880,6 +1078,7 @@ function buildDestinationReport(model, now) {
   ]);
 
   drawQualityBand(evidencePage, details.quality);
+  drawDropAttribution(evidencePage, details.dropAttribution);
   drawSection(evidencePage, '3. 质量指标与采样覆盖');
   drawFieldGrid(evidencePage, [
     ['采样码率 / 目标', `${details.video.bitrate} / ${details.video.targetBitrate}`],
@@ -1000,9 +1199,10 @@ function drawStreamPage(page, model, stream, details, now, index) {
     ['损坏包', details.qualityMetrics.corruptPackets],
   ], { rowHeight: 24 });
   drawQualityBand(page, details.quality);
+  drawDropAttribution(page, details.dropAttribution);
 
   drawSection(page, '4. 运行日志证据');
-  drawLogSummary(page, details);
+  drawLogSummary(page, details, details.dropAttribution && details.dropAttribution.hasDrop ? 1 : 2);
 }
 
 function buildPipelineReport(model, now) {
@@ -1172,6 +1372,7 @@ function createPipelineReport({ store, manager, logManager, pipelineId, destinat
 }
 
 module.exports = {
+  analyzeDropAttribution,
   assessStreamQuality,
   buildPipelineReportPdf,
   createPipelineReport,

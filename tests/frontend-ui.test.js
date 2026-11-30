@@ -1118,11 +1118,12 @@ test('capture edit values round-trip both backends', () => {
   assert.equal(pipelineInputValues({ input: { type: 'capture', capture: { videoDevice: '/dev/video0' } } }).captureBackend, 'v4l2');
 });
 
-test('DeckLink field visibility and discovery retain manual entry fallback', () => {
+test('DeckLink field visibility and discovery use the system device select', () => {
   assert.match(appFunctionSource('updateCaptureBackendFields'), /dataset\.captureBackend/);
   assert.match(appFunctionSource('loadCaptureDevices'), /\/api\/devices/);
   assert.match(appFunctionSource('loadDecklinkFormats'), /decklinkDevice=/);
-  assert.match(html, /name="decklinkDevice"[^>]+list="decklinkDeviceOptions"/);
+  assert.match(html, /<select[^>]+name="decklinkDevice"/);
+  assert.match(appFunctionSource('renderDecklinkDeviceOptions'), /renderCaptureDeviceSelect/);
   assert.match(css, /\[hidden\]\s*\{[^}]*display:none!important/);
 });
 

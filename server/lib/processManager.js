@@ -58,8 +58,8 @@ const TRANSPORT_STARTUP_GRACE_MS = 7500;
 const RELAY_METRIC_MAX_AGE_MS = 5 * 1000;
 const RECOVERY_INTERVAL_MS = 3 * 1000;
 const SOURCE_FAILURE_DEBOUNCE_MS = 4 * 1000;
-const STARTUP_FALLBACK_GRACE_MS = 10 * 1000;
-const STARTUP_SOURCE_RETRY_LIMIT = 8;
+const STARTUP_FALLBACK_GRACE_MS = 45 * 1000;
+const STARTUP_SOURCE_RETRY_LIMIT = 12;
 const STARTUP_SOURCE_RETRY_DELAY_MS = 1000;
 const FALLBACK_SWITCH_TIMEOUT_MS = 30 * 1000;
 const FALLBACK_RETRY_DELAY_MS = 3 * 1000;
@@ -704,7 +704,9 @@ class ProcessManager {
     const endedAtMs = this.now();
     let active = null;
     try { active = this.describeSession(session, { now: endedAtMs, historyMode: 'none' }); } catch {}
-    const outputs = (active && active.outputs || []).map(({ history, ...output }) => ({
+    const snapshotOutputs = Array.isArray(session.reportOutputSnapshot) ? session.reportOutputSnapshot : [];
+    const outputSource = snapshotOutputs.length ? snapshotOutputs : (active && active.outputs || []);
+    const outputs = outputSource.map(({ history, ...output }) => ({
       ...output,
       lastOperationalStatus: output.status || 'running',
       status: 'stopped',
@@ -1102,6 +1104,54 @@ class ProcessManager {
     while (history.length && history[0].time < minTime) history.shift();
     this.outputHistory.set(outputId, history);
     this.historyStore.append(outputId, point);
+  }
+
+  startRelayMetricSampler(session, process) {
+    if (!process || !process.id || !process.exitPromise) return;
+    const relayId = process.id;
+    const processSessionId = `${relayId}:${process.startedAt}:${process.pid}`;
+    const encodingMode = session && session.encodingMode || 'nvenc';
+    let samplerCleared = false;
+    let sampler;
+    const clearSampler = () => {
+      if (samplerCleared) return;
+      samplerCleared = true;
+      this.clearScheduledInterval(sampler);
+    };
+    sampler = this.scheduleInterval(() => {
+      if (process.status === 'exited' || process.status === 'stopped') {
+        clearSampler();
+        return;
+      }
+      const metrics = process.metrics || {};
+      if (!Number.isFinite(Date.parse(String(metrics.updatedAt || '')))) return;
+      this.recordRelayMetric(relayId, metrics, this.now(), processSessionId, encodingMode);
+    }, 1000);
+    if (sampler && typeof sampler.unref === 'function') sampler.unref();
+    process.exitPromise.then(clearSampler, clearSampler);
+    return sampler;
+  }
+
+  recordRelayMetric(relayId, metrics, timestamp = Date.now(), processSessionId = undefined, encodingMode = 'nvenc') {
+    if (!relayId || !metrics) return;
+    const frame = hasFiniteMetric(metrics, 'frame') ? Number(metrics.frame) : undefined;
+    const timeSec = hasFiniteMetric(metrics, 'timeSec') ? Number(metrics.timeSec) : undefined;
+    const point = {
+      time: timestamp,
+      bitrateKbps: hasFiniteMetric(metrics, 'bitrateKbps') ? Number(metrics.bitrateKbps) : null,
+      fps: hasFiniteMetric(metrics, 'fps') ? Number(metrics.fps) : 0,
+      ...(frame !== undefined ? { frame } : {}),
+      ...(timeSec !== undefined ? { timeSec } : {}),
+      ...(hasFiniteMetric(metrics, 'speed') ? { speed: Number(metrics.speed) } : {}),
+      ...(hasFiniteMetric(metrics, 'dup') ? { dup: Number(metrics.dup) } : {}),
+      ...(hasFiniteMetric(metrics, 'drop') ? { drop: Number(metrics.drop) } : {}),
+      ...(hasFiniteMetric(metrics, 'dropRatePercent') ? { dropRatePercent: Number(metrics.dropRatePercent) } : {}),
+      encodingMode,
+      relaySource: true,
+      ...(processSessionId ? { processSessionId } : {}),
+      updatedAt: metrics.updatedAt || new Date(timestamp).toISOString(),
+    };
+    this.historyStore.append(relayId, point);
   }
 
   historyForOutput(outputId, options = {}) {
@@ -1502,6 +1552,7 @@ class ProcessManager {
       },
     );
     if (assign) session.pipelineProcess = process;
+    this.startRelayMetricSampler(session, process);
     return process;
   }
 
@@ -1539,15 +1590,23 @@ class ProcessManager {
           queueMicrotask(() => this.handleSourceProcessExit(session, process));
         },
         onSourceFailure: (process, message) => {
-          if (!committed) transition.abort(new Error(String(message || '候选输入不可用')));
-          else this.handleSourceFailureSignal(session, process, message);
+          // DeckLink 打开瞬间首帧常报 "No input signal detected"（信号尚未稳定），
+          // 而候选采集进程带 -signal_loss_action repeat，不会因瞬时无信号退出。
+          // 切换提交前不 abort，交由 onExit 与 switchTimeout 兜底，避免误杀"信号已恢复"的恢复切换。
+          if (!committed) return;
+          this.handleSourceFailureSignal(session, process, message);
         },
       });
       await transition.ready;
       if (this.sessions.get(session.pipelineId) !== session || session.intentionalStop) {
         throw new Error('分发任务已停止，输入切换已取消');
       }
-      await transition.commit();
+      // 输入切换（无信号回退 / 信号恢复）要求尽快生效：discardActive 跳过
+      // commit-wait-candidate 的无缝对齐分支，避免与 previousProcess.stop()
+      // 形成「commit 等待旧流断开、旧流又等 commit 之后才 stop」的循环依赖。
+      // 旧依赖只能靠 SWITCH_COMMIT_TIMEOUT_MS 兜底失败，进而导致黑屏候选 socket
+      // 被提前 destroy（tee Broken pipe），ffmpeg 未及时退出时 nvenc 码率失控。
+      await transition.commit({ discardActive: true });
       committed = true;
       this.setSessionSource(session, source);
       session.pipelineProcess = candidate;
@@ -1838,7 +1897,11 @@ class ProcessManager {
         }
       }
     };
-    session.startupSourceRetryTimer = this.scheduleTimeout(retry, STARTUP_SOURCE_RETRY_DELAY_MS);
+    // 启动期重试固定 1 秒间隔：DeckLink 打开失败（Cannot enable video input）
+    // 多为设备释放/初始化竞态，快速固定重试可更快收敛，避免递增间隔把等待时间
+    // 线性放大。仍受 45 秒窗口与重试次数上限保护，超限后才进入无信号回退。
+    const retryDelayMs = STARTUP_SOURCE_RETRY_DELAY_MS;
+    session.startupSourceRetryTimer = this.scheduleTimeout(retry, retryDelayMs);
     if (session.startupSourceRetryTimer && typeof session.startupSourceRetryTimer.unref === 'function') {
       session.startupSourceRetryTimer.unref();
     }
@@ -2508,6 +2571,13 @@ class ProcessManager {
       session.intentionalStop = true;
       session.reportStopMode = 'drain';
       this.clearFallbackRecovery(session);
+      // drain 开始前（输出进程仍在运行）先保存输出采样快照，供 finalizePipelineRun
+      // 写入 run.outputs，避免排空结束保存快照时输出进程已全部退出导致采样丢失。
+      try {
+        session.reportOutputSnapshot = (this.describeSession(session, { historyMode: 'none' }) || {}).outputs || [];
+      } catch {
+        session.reportOutputSnapshot = [];
+      }
       session.status = 'draining';
       this.store.patch('pipelines', pipelineId, { status: 'draining' });
       const sourceExits = this.stopSourceProcess(session);

@@ -314,10 +314,9 @@
                       <p id="v4l2Status" class="field-status full" role="status" aria-live="polite">进入采集卡模式后自动发现设备。</p>
                     </div>
                     <div class="compact-grid capture-backend-panel" data-capture-backend="decklink" hidden>
-                      <label class="full">DeckLink 设备<input name="decklinkDevice" list="decklinkDeviceOptions" placeholder="可选择自动发现结果，或手工输入设备名" aria-describedby="decklinkStatus"></label>
-                      <datalist id="decklinkDeviceOptions"></datalist>
-                      <label>输入格式<input name="decklinkFormatCode" value="auto" list="decklinkFormatOptions" placeholder="auto" aria-describedby="decklinkStatus"></label>
-                      <datalist id="decklinkFormatOptions"></datalist>
+                      <label class="full">DeckLink 设备<select name="decklinkDevice" id="decklinkDevice" aria-describedby="decklinkStatus"><option value="">正在发现 DeckLink 设备…</option></select></label>
+
+                      <label>输入格式<select name="decklinkFormatCode" id="decklinkFormatOptions" aria-describedby="decklinkStatus"><option value="auto">自动检测（auto）</option></select></label>
                       <label>输入像素格式<select name="decklinkRawFormat"><option value="uyvy422">8-bit YUV 4:2:2 (uyvy422)</option><option value="yuv422p10">10-bit YUV 4:2:2 (yuv422p10)</option><option value="argb">ARGB</option><option value="bgra">BGRA</option><option value="rgb10">10-bit RGB</option><option value="auto">自动</option></select></label>
                       <label>嵌入式音频声道<select name="decklinkAudioChannels"><option value="2">2</option><option value="8">8</option><option value="16">16</option></select></label>
                       <p id="decklinkStatus" class="field-status full" role="status" aria-live="polite"></p>

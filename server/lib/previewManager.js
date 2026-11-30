@@ -21,6 +21,7 @@ const RAW_INPUT_BITRATE_THRESHOLD_KBPS = 100_000;
 const MAX_PENDING_STDOUT_BYTES = 16 * 1024 * 1024;
 const PREVIEW_RETRY_MAX = 3;
 const PREVIEW_RETRY_DELAY_MS = 350;
+const PREVIEW_RECOVER_DELAY_MS = 1_000;
 
 function previewError(message, statusCode) {
   const error = new Error(message);
@@ -280,7 +281,10 @@ class PreviewManager {
       : sourceFingerprint(source);
     const fingerprint = `${sourceFingerprintValue}:preview:${previewOptions.format}:${previewOptions.audio ? 'audio' : 'no-audio'}:${previewOptions.monitor ? 'monitor' : 'full'}`;
     const existing = Array.from(this.sessions.values()).find(session => session.fingerprint === fingerprint);
-    if (existing) {
+    if (existing && existing.exited && !existing.retryTimer) {
+      this.sessions.delete(existing.id);
+      this.finalizeExit(existing);
+    } else if (existing) {
       existing.releaseRequested = false;
       this.clearIdleTimer(existing);
       return this.describe(existing.id);
@@ -426,18 +430,22 @@ class PreviewManager {
 
   shouldRetryPreview(session) {
     if (session.retryCount >= session.maxRetries) return false;
-    if (session.everReceived) return false;
-    if (session.state !== 'no-signal') return false;
-    return true;
+    if (session.stopping) return false;
+    if (session.state === 'no-signal') return true;
+    if (session.everReceived) return true;
+    if (session.state === 'failed' && !/权限/.test(session.message || '')) return true;
+    return false;
   }
 
   scheduleRetry(session) {
     session.retryCount += 1;
+    const slowRetry = session.everReceived || session.state === 'failed';
     session.state = 'connecting';
     session.message = '正在连接输入源…';
     session.outputDescriptionStarted = false;
     this.appendLog(session, `RETRY ${session.retryCount}`);
-    const delay = PREVIEW_RETRY_DELAY_MS * session.retryCount;
+    const base = slowRetry ? PREVIEW_RECOVER_DELAY_MS : PREVIEW_RETRY_DELAY_MS;
+    const delay = base * session.retryCount;
     session.retryTimer = this.scheduleTimeout(() => {
       session.retryTimer = null;
       if (session.stopping || !this.sessions.has(session.id)) return;

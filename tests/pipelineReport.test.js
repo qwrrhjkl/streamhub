@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  analyzeDropAttribution,
   assessStreamQuality,
   buildPipelineReportPdf,
   streamReportDetails,
@@ -126,4 +127,100 @@ test('pipeline PDF paginates a multi-destination run and stays within footer bou
 
   assert.equal(pdf.subarray(0, 4).toString(), '%PDF');
   assert.equal(pageCount, 10);
+});
+
+function fakeHistoryStore({ dest = [], relay = [] } = {}) {
+  return {
+    fileFor(outputId, timestamp) {
+      return { file: `${outputId}-${new Date(timestamp).toISOString().slice(0, 10)}.jsonl` };
+    },
+    readFile(file, outputId) {
+      return outputId.endsWith('-relay') ? relay : dest;
+    },
+  };
+}
+
+test('drop attribution flags an external uplink outage when relay stays stable', () => {
+  const base = Date.parse('2026-11-27T16:54:00.000Z');
+  const dest = [
+    { time: base, totalDroppedFrames: 0, bitrateKbps: 15320, networkLossActive: false },
+    { time: base + 1000, totalDroppedFrames: 0, bitrateKbps: 15320, networkLossActive: false },
+    { time: base + 2000, totalDroppedFrames: 80, bitrateKbps: 0, networkLossActive: true },
+    { time: base + 3000, totalDroppedFrames: 171, bitrateKbps: 0, networkLossActive: true },
+    { time: base + 4000, totalDroppedFrames: 171, bitrateKbps: 15320, networkLossActive: false },
+  ];
+  const relay = [0, 1, 2, 3, 4].map(index => ({ time: base + index * 1000, fps: 60, speed: 1.0 }));
+
+  const attribution = analyzeDropAttribution({
+    manager: { historyStore: fakeHistoryStore({ dest, relay }) },
+    pipelineId: 'pipe-x',
+    destinationId: 'dest-y',
+    fromMs: base,
+    toMs: base + 4000,
+    totalDroppedFrames: 171,
+  });
+
+  assert.equal(attribution.hasDrop, true);
+  assert.equal(attribution.known, true);
+  assert.equal(attribution.kind, 'network');
+  assert.match(attribution.summary, /公网上行瞬时中断|外网传输/);
+  assert.match(attribution.points.join(' '), /采集稳定 60fps/);
+});
+
+test('drop attribution flags an SDI signal drop when the relay capture slows', () => {
+  const base = Date.parse('2026-11-27T16:54:00.000Z');
+  const dest = [
+    { time: base, totalDroppedFrames: 0, bitrateKbps: 15320, networkLossActive: false },
+    { time: base + 2000, totalDroppedFrames: 40, bitrateKbps: 15000, networkLossActive: false },
+    { time: base + 3000, totalDroppedFrames: 40, bitrateKbps: 15000, networkLossActive: false },
+  ];
+  const relay = [
+    { time: base, fps: 60, speed: 1.0 },
+    { time: base + 1000, fps: 60, speed: 1.0 },
+    { time: base + 2000, fps: 50, speed: 0.9 },
+    { time: base + 3000, fps: 50, speed: 0.9 },
+  ];
+
+  const attribution = analyzeDropAttribution({
+    manager: { historyStore: fakeHistoryStore({ dest, relay }) },
+    pipelineId: 'pipe-x',
+    destinationId: 'dest-y',
+    fromMs: base,
+    toMs: base + 3000,
+    totalDroppedFrames: 40,
+  });
+
+  assert.equal(attribution.hasDrop, true);
+  assert.equal(attribution.known, true);
+  assert.equal(attribution.kind, 'sdi');
+  assert.match(attribution.summary, /SDI 采集信号/);
+});
+
+test('drop attribution stays quiet when there are no dropped frames', () => {
+  const attribution = analyzeDropAttribution({
+    manager: { historyStore: fakeHistoryStore() },
+    pipelineId: 'pipe-x',
+    destinationId: 'dest-y',
+    totalDroppedFrames: 0,
+  });
+  assert.deepEqual(attribution, { hasDrop: false });
+});
+
+test('drop attribution declines to guess when relay capture samples are missing', () => {
+  const base = Date.parse('2026-11-26T10:50:00.000Z');
+  const dest = [
+    { time: base, totalDroppedFrames: 0, bitrateKbps: 15320, networkLossActive: false },
+    { time: base + 1000, totalDroppedFrames: 40, bitrateKbps: 15300, networkLossActive: false },
+  ];
+  const attribution = analyzeDropAttribution({
+    manager: { historyStore: fakeHistoryStore({ dest, relay: [] }) },
+    pipelineId: 'pipe-x',
+    destinationId: 'dest-y',
+    fromMs: base,
+    toMs: base + 1000,
+    totalDroppedFrames: 40,
+  });
+  assert.equal(attribution.hasDrop, true);
+  assert.equal(attribution.known, false);
+  assert.match(attribution.summary, /缺少共享采集端/);
 });

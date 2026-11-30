@@ -3780,8 +3780,9 @@ function drawDashboardNetworkChart(canvas, history) {
   draw('receive', '#1b9b72'); draw('send', '#2388ff');
   const formatAxisTime = time => new Date(time).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
   ctx.font = '11px Inter, system-ui, sans-serif'; ctx.fillStyle = themeColor('--ui-chart-label', '#687982'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  const axisStepMs = DASHBOARD_NETWORK_WINDOW_MS / 5;
   for (let i = 0; i <= 5; i += 1) {
-    const time = start + i * 60_000; const x = left + i / 5 * width;
+    const time = start + i * axisStepMs; const x = left + i / 5 * width;
     ctx.beginPath(); ctx.strokeStyle = themeColor('--ui-chart-grid', '#e1eaee'); ctx.moveTo(x, top + height); ctx.lineTo(x, top + height + 4); ctx.stroke();
     ctx.fillText(formatAxisTime(time), x, top + height + 9);
   }
@@ -3816,7 +3817,7 @@ function renderDashboardNetwork(snapshot = {}) {
   if (device && Number.isFinite(device.receiveBytesPerSec) && Number.isFinite(device.sendBytesPerSec)) {
     const previous = dashboardNetworkHistory.at(-1);
     if (!previous || previous.time !== now) dashboardNetworkHistory.push({ time: now, receive: device.receiveBytesPerSec, send: device.sendBytesPerSec });
-    dashboardNetworkHistory = dashboardNetworkHistory.filter(point => point.time >= now - DASHBOARD_NETWORK_WINDOW_MS).slice(-360);
+    dashboardNetworkHistory = dashboardNetworkHistory.filter(point => point.time >= now - DASHBOARD_NETWORK_WINDOW_MS).slice(-Math.ceil(DASHBOARD_NETWORK_WINDOW_MS / 1000));
   }
   const receive = device ? formatSystemNetworkRate(device.receiveBytesPerSec, '--') : '--';
   const send = device ? formatSystemNetworkRate(device.sendBytesPerSec, '--') : '--';
@@ -3962,6 +3963,7 @@ function handleRendererAction(button) {
   if (action === 'duplicate-pipeline') return duplicatePipeline(id);
   if (action === 'create-pipeline') return openNewPipelineForm();
   if (action === 'refresh-program') return refreshPipelineProgram(id);
+  if (action === 'toggle-pipeline-destinations') return togglePipelineDestinations(button, id);
   if (action === 'edit-destination') return editDestination(id);
   if (action === 'create-destination') return openNewDestinationForm();
   if (action === 'toggle-destination') return toggleDestination(id, enabled === 'true');
@@ -3993,6 +3995,28 @@ function handleRendererAction(button) {
   if (action === 'stop-recording') return stopStudioRecording(id, false);
   if (action === 'replay-recording') return stopStudioRecording(id, true);
   if (action === 'open-studio-switcher') return openStudioSwitcher(id);
+}
+
+function togglePipelineDestinations(button, pipelineId) {
+  const card = button && button.closest('.pipeline-task-card');
+  const destinationsEl = card && card.querySelector('.pipeline-card-destinations');
+  if (!destinationsEl) return;
+  const pipeline = (state.pipelines || []).find(item => item.id === pipelineId);
+  const destinations = ((pipeline && pipeline.destinationIds) || [])
+    .map(id => (state.destinations || []).find(item => item.id === id))
+    .filter(Boolean);
+  const expanded = button.getAttribute('aria-expanded') === 'true';
+  const tag = destination =>
+    `<span class="pipeline-destination-tag ${destination.enabled === false ? 'is-disabled' : ''}">${escapeHtml(destination.name)}<small>${escapeHtml((destination.protocol || 'rtmp').toUpperCase())}</small></span>`;
+  const visible = expanded ? destinations.slice(0, 3) : destinations;
+  destinationsEl.querySelectorAll('.pipeline-destination-tag').forEach(node => node.remove());
+  button.insertAdjacentHTML('beforebegin', visible.map(tag).join(''));
+  const nextExpanded = !expanded;
+  button.setAttribute('aria-expanded', String(nextExpanded));
+  button.setAttribute('aria-label', nextExpanded ? '收起输出平台' : `展开全部 ${destinations.length} 个输出平台`);
+  button.title = nextExpanded ? '收起输出平台' : '展开全部输出平台';
+  button.innerHTML = `<i data-lucide="${nextExpanded ? 'chevron-up' : 'chevron-down'}" aria-hidden="true"></i>`;
+  refreshIcons();
 }
 
 function bindRendererActions(container) {
@@ -4219,6 +4243,15 @@ async function pollPipelineCardMonitor(pipelineId, session) {
     const preview = await api(`/api/previews/${encodeURIComponent(session.id)}`);
     if (pipelineCardMonitorState.sessions.get(pipelineId) !== session) return;
     renderPipelineCardMonitor(pipelineId, preview);
+    if (preview.state === 'failed') {
+      session.failedStreak = (session.failedStreak || 0) + 1;
+      if (session.failedStreak >= 3) {
+        releasePipelineCardMonitor(pipelineId).finally(pumpPipelineCardMonitors);
+        return;
+      }
+    } else {
+      session.failedStreak = 0;
+    }
   } catch (error) {
     if (pipelineCardMonitorState.sessions.get(pipelineId) !== session) return;
     renderPipelineCardMonitor(pipelineId, { state: 'failed', message: friendlyPipelineError(error.message) });
@@ -4395,7 +4428,9 @@ function renderPipelineCards() {
     const destinationTags = destinations.length
       ? destinations.slice(0, 3).map(destination => `<span class="pipeline-destination-tag ${destination.enabled === false ? 'is-disabled' : ''}">${escapeHtml(destination.name)}<small>${escapeHtml((destination.protocol || 'rtmp').toUpperCase())}</small></span>`).join('')
       : '<span class="pipeline-destination-empty">未配置输出平台</span>';
-    const destinationOverflow = destinations.length > 3 ? `<span class="pipeline-destination-more">+${destinations.length - 3}</span>` : '';
+    const destinationOverflow = destinations.length > 3
+      ? `<button class="pipeline-destination-more" data-action="toggle-pipeline-destinations" data-id="${escapeHtml(p.id)}" type="button" title="展开全部输出平台" aria-label="展开全部 ${destinations.length} 个输出平台" aria-expanded="false"><i data-lucide="chevron-down" aria-hidden="true"></i></button>`
+      : '';
     const primaryAction = active
       ? `<button class="pipeline-primary-control is-stop" data-action="stop-pipeline" data-id="${escapeHtml(p.id)}" type="button"><i data-lucide="square" aria-hidden="true"></i><span>停止</span></button>`
       : `<button class="pipeline-primary-control is-start" data-action="start-pipeline" data-id="${escapeHtml(p.id)}" type="button"><i data-lucide="play" aria-hidden="true"></i><span>启动</span></button>`;
@@ -5941,17 +5976,56 @@ function renderCaptureDeviceSelect(select, devices, selected, emptyLabel, firstO
 }
 
 function renderDecklinkDeviceOptions(devices = []) {
-  const list = $('#decklinkDeviceOptions');
-  if (!list) return;
-  list.innerHTML = devices.map(name => `<option value="${escapeHtml(name)}"></option>`).join('');
+  const select = $('#decklinkDevice');
+  const form = $('#pipelineForm');
+  const current = form && form.elements.decklinkDevice ? form.elements.decklinkDevice.value : '';
+  renderCaptureDeviceSelect(
+    select,
+    (Array.isArray(devices) ? devices : []).map(name => ({ id: String(name), label: String(name) })),
+    current,
+    '未发现 DeckLink 设备',
+  );
 }
+
+const DECKLINK_COMMON_FORMATS = [
+  { code: 'Hp59', label: '1080p 59.94' },
+  { code: 'Hp60', label: '1080p 60' },
+  { code: 'Hp50', label: '1080p 50' },
+  { code: 'Hp30', label: '1080p 30' },
+  { code: 'Hp29', label: '1080p 29.97' },
+  { code: 'Hp25', label: '1080p 25' },
+  { code: '24ps', label: '1080p 24' },
+  { code: '23ps', label: '1080p 23.98' },
+  { code: 'Hi59', label: '1080i 59.94' },
+  { code: 'Hi60', label: '1080i 60' },
+  { code: 'Hi50', label: '1080i 50' },
+  { code: 'hp59', label: '720p 59.94' },
+  { code: 'hp60', label: '720p 60' },
+  { code: 'hp50', label: '720p 50' },
+  { code: 'pal', label: 'PAL 720×576 25i' },
+  { code: 'ntsc', label: 'NTSC 720×486 29.97i' },
+];
 
 function renderDecklinkFormatOptions(formats = []) {
   const list = $('#decklinkFormatOptions');
   if (!list) return;
-  list.innerHTML = ['<option value="auto">自动检测</option>'].concat(formats.map(format => (
-    `<option value="${escapeHtml(format.code)}">${escapeHtml(`${format.width}x${format.height} ${format.fps} ${format.scan || ''}`.trim())}</option>`
-  ))).join('');
+  const previous = list.value || 'auto';
+  const seen = new Set(['auto']);
+  const commonOptions = DECKLINK_COMMON_FORMATS.map(item => {
+    seen.add(item.code);
+    return `<option value="${escapeHtml(item.code)}">${escapeHtml(item.label)}（${escapeHtml(item.code)}）</option>`;
+  }).join('');
+  const deviceOptions = (formats || []).filter(item => item && item.code && !seen.has(item.code)).map(format => {
+    seen.add(format.code);
+    const desc = `${format.width}x${format.height} ${format.fps} ${format.scan || ''}`.trim();
+    return `<option value="${escapeHtml(format.code)}">${escapeHtml(desc)}（${escapeHtml(format.code)}）</option>`;
+  }).join('');
+  list.innerHTML = [
+    '<option value="auto">自动检测（auto）</option>',
+    `<optgroup label="常用格式">${commonOptions}</optgroup>`,
+    deviceOptions ? `<optgroup label="设备支持格式">${deviceOptions}</optgroup>` : '',
+  ].join('');
+  if (Array.from(list.options).some(option => option.value === previous)) list.value = previous;
 }
 
 async function loadCaptureDevices({ force = false } = {}) {
@@ -6507,11 +6581,20 @@ async function deleteSelectedLog() {
   }
 }
 
+function reportFilenameForEntry(entry = {}) {
+  const base = String(entry.displayName || '分发任务报告')
+    .replace(/[\\/:*?"<>|]/g, char => (char === ':' ? '.' : '-'))
+    .replace(/\s*-\s*/g, ' - ')
+    .trim();
+  return `${base}.pdf`;
+}
+
 async function downloadSelectedLogReport() {
   const entry = selectedLogEntry();
   if (!entry || !entry.pipelineId) return;
   const button = $('#downloadLogReportBtn');
   button.disabled = true;
+  showToast('正在生成 PDF 报告，请稍候…');
   try {
     const reportUrl = entry.reportRun
       ? new URL(`/api/reports/runs/${encodeURIComponent(entry.reportRun.id)}`, window.location.origin)
@@ -6531,13 +6614,7 @@ async function downloadSelectedLogReport() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = entry.reportRun
-      ? (entry.destinationId
-        ? `streamhub-run-${entry.reportRun.id}-output-${entry.destinationId}.pdf`
-        : `streamhub-run-${entry.reportRun.id}-pipeline.pdf`)
-      : (entry.destinationId
-        ? `streamhub-output-report-${entry.pipelineId}-${entry.destinationId}.pdf`
-        : `streamhub-pipeline-report-${entry.pipelineId}.pdf`);
+    link.download = reportFilenameForEntry(entry);
     document.body.append(link);
     link.click();
     link.remove();

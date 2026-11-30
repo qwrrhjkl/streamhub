@@ -341,3 +341,60 @@ test('retries a DeckLink preview that fails autodetect before receiving any fram
   child.stderr.emit('data', Buffer.from('frame=    1 fps=1.0 q=8.0 size=       8KiB time=00:00:01.00 bitrate=  65.5kbits/s speed=1x\n'));
   assert.equal(previews.describe(preview.id).state, 'receiving');
 });
+
+test('retries a DeckLink preview that exits while the device is busy', () => {
+  const { previews, child, spawned, timers } = createPreviewHarness();
+  const preview = previews.start({ input: { type: 'capture', capture: { backend: 'decklink', device: 'DeckLink Duo 2 (1)' } } });
+  child.stderr.emit('data', Buffer.from('Device or resource busy\n'));
+  assert.equal(previews.describe(preview.id).state, 'failed');
+  assert.match(previews.describe(preview.id).message, /占用/);
+
+  child.emit('exit');
+  assert.equal(previews.describe(preview.id).state, 'connecting');
+
+  const retryTimer = timers.at(-1);
+  assert.equal(retryTimer.delay, 1_000);
+  retryTimer.callback();
+  assert.equal(spawned.length, 2);
+});
+
+test('retries a preview that exits after it had already received frames', () => {
+  const { previews, child, spawned, timers } = createPreviewHarness();
+  const preview = previews.start({ input: { type: 'url', url: 'rtmp://origin.example.com/live/pgm' } });
+  child.stderr.emit('data', Buffer.from('frame=    1 fps=1.0 q=8.0 size=       8KiB time=00:00:01.00 bitrate=  65.5kbits/s speed=1x\n'));
+  assert.equal(previews.describe(preview.id).state, 'receiving');
+
+  child.emit('exit');
+  assert.equal(previews.describe(preview.id).state, 'connecting');
+
+  const retryTimer = timers.at(-1);
+  assert.equal(retryTimer.delay, 1_000);
+  retryTimer.callback();
+  assert.equal(spawned.length, 2);
+});
+
+test('does not retry a preview that fails on input permission', () => {
+  const { previews, child, spawned } = createPreviewHarness();
+  const preview = previews.start({ input: { type: 'url', url: 'rtmp://origin.example.com/live/pgm' } });
+  child.stderr.emit('data', Buffer.from('Permission denied\n'));
+  assert.equal(previews.describe(preview.id).state, 'failed');
+
+  child.emit('exit');
+  assert.equal(previews.describe(preview.id).state, 'failed');
+  assert.match(previews.describe(preview.id).message, /预览进程已结束/);
+  assert.equal(spawned.length, 1);
+});
+
+test('rebuilds a dead preview session instead of reusing its failed state', () => {
+  const { previews, child, spawned } = createPreviewHarness();
+  const input = { type: 'url', url: 'rtmp://origin.example.com/live/pgm' };
+  const first = previews.start({ input });
+  child.stderr.emit('data', Buffer.from('Permission denied\n'));
+  child.emit('exit');
+  assert.equal(previews.describe(first.id).state, 'failed');
+
+  const second = previews.start({ input });
+  assert.notEqual(first.id, second.id);
+  assert.equal(spawned.length, 2);
+  assert.equal(previews.describe(second.id).state, 'connecting');
+});

@@ -1640,10 +1640,28 @@ pre{background:#0f172a;border-radius:14px;color:#d7e3f4;max-height:560px;overflo
 }
 .console-app .pipeline-destination-tag small{font-size:8px;font-weight:800;opacity:.72}
 .console-app .pipeline-destination-tag.is-disabled{background:var(--ui-surface-2);color:var(--ui-muted);text-decoration:line-through}
-.console-app .pipeline-destination-more,.console-app .pipeline-destination-empty{
+.console-app .pipeline-destination-empty{
   color:var(--ui-muted);
   font-size:10px;
   padding:4px 2px;
+}
+.console-app .pipeline-destination-more{
+  align-items:center;
+  background:var(--ui-surface-2);
+  border:1px solid var(--ui-line);
+  border-radius:4px;
+  color:var(--ui-muted);
+  cursor:pointer;
+  display:inline-flex;
+  justify-content:center;
+  line-height:1;
+  padding:4px 6px;
+}
+.console-app .pipeline-destination-more svg{height:13px;width:13px}
+.console-app .pipeline-destination-more:hover{
+  background:var(--ui-signal-soft);
+  border-color:var(--ui-signal);
+  color:var(--ui-signal-dark);
 }
 .console-app .pipeline-card-program{
   border-top:1px solid var(--ui-line-soft);

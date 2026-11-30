@@ -8,8 +8,8 @@ const { EventEmitter } = require('node:events');
 const { ProcessManager, sourceFailureFallbackDelay } = require('../server/lib/processManager');
 
 test('capture fallback waits for startup grace and debounces brief signal loss', () => {
-  assert.equal(sourceFailureFallbackDelay({ status: 'running', startedAt: 1000 }, 2000), 9000);
-  assert.equal(sourceFailureFallbackDelay({ status: 'running', startedAt: 1000 }, 12000), 4000);
+  assert.equal(sourceFailureFallbackDelay({ status: 'running', startedAt: 1000 }, 2000), 44000);
+  assert.equal(sourceFailureFallbackDelay({ status: 'running', startedAt: 1000 }, 12000), 34000);
   assert.equal(sourceFailureFallbackDelay({ status: 'fallback', startedAt: 1000 }, 2000), 4000);
 });
 
@@ -47,7 +47,7 @@ test('a capture process that exits during startup schedules fallback after the s
   ProcessManager.prototype.handleSourceProcessExit.call(fakeManager, session, process);
 
   assert.equal(scheduled.length, 1);
-  assert.ok(scheduled[0].delay >= 9_900 && scheduled[0].delay <= 10_000);
+  assert.ok(scheduled[0].delay >= 44_000 && scheduled[0].delay <= 45_000);
   assert.equal(session.sourceFailureProcess, process);
 });
 
@@ -3121,4 +3121,75 @@ test('monitor keeps a stopped output discoverable when its history is older than
   assert.equal(overview.outputs[0].status, 'stopped');
   assert.deepEqual(overview.outputs[0].history, []);
   assert.deepEqual(threeDays.outputs[0].history.map(point => point.reportedBitrateKbps), [4200]);
+});
+
+test('relay metric sampler records capture frame rate to disk every second and clears on exit', async () => {
+  const scheduler = createManualScheduler();
+  const appended = [];
+  const manager = createManager(
+    { settings: {}, rooms: [], sources: [], destinations: [], pipelines: [] },
+    undefined,
+    {
+      ...scheduler,
+      now: () => 2000,
+      historyStore: {
+        query() { return []; },
+        hasHistory() { return false; },
+        append(id, point) { appended.push({ id, point }); return true; },
+      },
+    },
+  );
+
+  let resolveExit;
+  const relay = {
+    id: 'pipe-a-relay',
+    pid: 4321,
+    status: 'running',
+    startedAt: 1000,
+    metrics: {
+      frame: 120,
+      fps: 60,
+      timeSec: 2,
+      dup: 0,
+      drop: 0,
+      speed: 1,
+      bitrateKbps: 8000,
+      dropRatePercent: 0,
+      updatedAt: new Date(2000).toISOString(),
+    },
+    exitPromise: new Promise(resolve => { resolveExit = resolve; }),
+  };
+
+  manager.startRelayMetricSampler({ pipelineId: 'pipe-a', encodingMode: 'nvenc' }, relay);
+
+  assert.equal(scheduler.scheduled.length, 1);
+  assert.equal(scheduler.scheduled[0].intervalMs, 1000);
+
+  await scheduler.scheduled[0].callback();
+  assert.equal(appended.length, 1);
+  assert.equal(appended[0].id, 'pipe-a-relay');
+  const point = appended[0].point;
+  assert.equal(point.fps, 60);
+  assert.equal(point.frame, 120);
+  assert.equal(point.timeSec, 2);
+  assert.equal(point.bitrateKbps, 8000);
+  assert.equal(point.relaySource, true);
+  assert.equal(point.encodingMode, 'nvenc');
+  assert.equal(point.processSessionId, 'pipe-a-relay:1000:4321');
+  assert.equal(point.time, 2000);
+
+  relay.metrics = { frame: 180, fps: 60 };
+  await scheduler.scheduled[0].callback();
+  assert.equal(appended.length, 1);
+
+  relay.status = 'exited';
+  await scheduler.scheduled[0].callback();
+  assert.equal(scheduler.cleared.length, 1);
+
+  await scheduler.scheduled[0].callback();
+  assert.equal(scheduler.cleared.length, 1);
+
+  resolveExit();
+  await Promise.resolve();
+  assert.equal(scheduler.cleared.length, 1);
 });
