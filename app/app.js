@@ -1273,10 +1273,12 @@ function formatSystemRate(value, fallback = '采样中') {
   return `${(value / (1024 ** 3)).toFixed(1)} GB/s`;
 }
 
-function formatSystemNetworkRate(value, fallback = '采样中') {
+function formatSystemNetworkRate(value, fallback = '采样中', unit = 'auto') {
   if (!Number.isFinite(value) || value < 0) return fallback;
   const bitsPerSecond = value * 8;
   if (!Number.isFinite(bitsPerSecond)) return fallback;
+  const forcedDivisor = unit === 'Gbps' ? 1_000_000_000 : unit === 'Mbps' ? 1_000_000 : unit === 'Kbps' ? 1_000 : 0;
+  if (forcedDivisor) return `${(bitsPerSecond / forcedDivisor).toFixed(1)} ${unit}`;
   if (bitsPerSecond === 0) return '0 Kbps';
   if (bitsPerSecond < 1_000_000) return `${(bitsPerSecond / 1_000).toFixed(1)} Kbps`;
   if (bitsPerSecond < 1_000_000_000) return `${(bitsPerSecond / 1_000_000).toFixed(1)} Mbps`;
@@ -3755,7 +3757,7 @@ function renderTopbarTelemetry() {
 function drawDashboardNetworkChart(canvas, history) {
   if (!canvas) return;
   const { ctx, w, h } = prepareChartCanvas(canvas);
-  const left = 64; const top = 30; const right = 22; const bottom = 48;
+  const left = 82; const top = 30; const right = 22; const bottom = 48;
   const width = Math.max(1, w - left - right); const height = Math.max(1, h - top - bottom);
   const now = Date.now();
   const start = now - DASHBOARD_NETWORK_WINDOW_MS;
@@ -3765,11 +3767,12 @@ function drawDashboardNetworkChart(canvas, history) {
   ctx.clearRect(0, 0, w, h); ctx.fillStyle = themeColor('--ui-chart-surface', '#fff'); ctx.fillRect(0, 0, w, h);
   ctx.strokeStyle = themeColor('--ui-chart-grid', '#e1eaee'); ctx.lineWidth = 1;
   ctx.font = '11px Inter, system-ui, sans-serif';
+  const axisUnit = max * 8 >= 1_000_000_000 ? 'Gbps' : max * 8 >= 1_000_000 ? 'Mbps' : 'Kbps';
   for (let i = 0; i <= 4; i += 1) {
     const ratio = i / 4; const y = top + height * ratio; const rate = max * (1 - ratio);
     ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(left + width, y); ctx.stroke();
     ctx.fillStyle = themeColor('--ui-chart-label', '#687982'); ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    ctx.fillText(formatSystemNetworkRate(rate, '0 bps'), left - 8, y);
+    ctx.fillText(formatSystemNetworkRate(rate, '0 bps', axisUnit), left - 8, y);
   }
   const draw = (key, color) => {
     const points = pointsInWindow.map(point => ({ x: left + ((point.time - start) / DASHBOARD_NETWORK_WINDOW_MS) * width, y: top + height - (Number(point[key]) || 0) / max * height })).filter(point => Number.isFinite(point.y));

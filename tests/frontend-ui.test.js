@@ -1812,6 +1812,8 @@ test('system rates and network chart scale use readable dynamic units', () => {
   assert.equal(context.formatSystemNetworkRate(8000), '64.0 Kbps');
   assert.equal(context.formatSystemNetworkRate(1_000_000), '8.0 Mbps');
   assert.equal(context.formatSystemNetworkRate(125_000_000), '1.0 Gbps');
+  assert.equal(context.formatSystemNetworkRate(0, '采样中', 'Mbps'), '0.0 Mbps');
+  assert.equal(context.formatSystemNetworkRate(1_000_000, '采样中', 'Mbps'), '8.0 Mbps');
   assert.equal(context.systemChartMax({ chartMode: 'percent' }, [{ value: 20 }]), 100);
   assert.equal(context.systemChartMax({ chartMode: 'throughput' }, [{ value: 1536 }]), 2048);
 });
@@ -1822,7 +1824,8 @@ test('network summaries details and chart labels use bit rates', () => {
   assert.match(appFunctionSource('systemDetailRows'), /formatSystemNetworkRate\(data\.totalBytesPerSec\)/);
   assert.match(appFunctionSource('systemPrimaryValue'), /formatSystemNetworkRate\(resource\.value\)/);
   assert.match(appFunctionSource('renderSystemDetail'), /formatSystemNetworkRate\(maxValue, '--'\)/);
-  assert.match(appFunctionSource('drawDashboardNetworkChart'), /formatSystemNetworkRate\(rate, '0 bps'\)/);
+  assert.match(appFunctionSource('drawDashboardNetworkChart'), /formatSystemNetworkRate\(rate, '0 bps', axisUnit\)/);
+  assert.match(appFunctionSource('drawDashboardNetworkChart'), /axisUnit = max \* 8/);
   assert.doesNotMatch(appFunctionSource('drawDashboardNetworkChart'), /formatSystemNetworkRate\(rate \/ 8/);
 });
 
