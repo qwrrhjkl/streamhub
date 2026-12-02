@@ -25,9 +25,9 @@ function formatLocalTimestamp(iso) {
     + `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-function timeRangeLabel(parsed) {
-  const start = formatLocalTimestamp(parsed.timestamp);
-  const end = parsed.endTimestamp ? formatLocalTimestamp(parsed.endTimestamp) : '';
+function timeRangeLabel(timestamp, endTimestamp) {
+  const start = formatLocalTimestamp(timestamp);
+  const end = endTimestamp ? formatLocalTimestamp(endTimestamp) : '';
   return end ? `${start} ~ ${end}` : `${start} ~ 持续推流中`;
 }
 
@@ -104,15 +104,19 @@ function describeFile(filename, metadata = {}, store, previewLabel = '', prebuil
   const parsed = parseLogFilename(filename);
   if (!parsed) throw logError('日志文件名无效', 400);
   const timestamp = parsed.timestamp || new Date(Number(metadata.mtimeMs) || 0).toISOString();
+  // 结束时间：优先使用文件名中的 end 时间戳；否则若文件已不再活跃（无进程写入），
+  // 用最后修改时间作为结束时间，避免服务重启/异常中断后残留「持续推流中」。
+  const endedAt = parsed.endTimestamp
+    || (!metadata.active && Number(metadata.mtimeMs) ? new Date(Number(metadata.mtimeMs)).toISOString() : null);
   const indexes = prebuiltIndexes || stateIndexes(store);
   const pipeline = parsed.pipelineId && indexes.pipelines.get(parsed.pipelineId);
   const pipelineName = safeLabel(pipeline && pipeline.name, fallbackEntity('任务', parsed.pipelineId || ''));
   let displayName;
   if (parsed.kind === 'destination') {
     const destination = indexes.destinations.get(parsed.destinationId);
-    displayName = `${pipelineName} / ${safeLabel(destination && destination.name, fallbackEntity('平台', parsed.destinationId))} / ${timeRangeLabel(parsed)}`;
+    displayName = `${pipelineName} / ${safeLabel(destination && destination.name, fallbackEntity('平台', parsed.destinationId))} / ${timeRangeLabel(timestamp, endedAt)}`;
   } else if (parsed.kind === 'relay') {
-    displayName = `${pipelineName} / 共享转推 / ${timeRangeLabel(parsed)}`;
+    displayName = `${pipelineName} / 共享转推 / ${timeRangeLabel(timestamp, endedAt)}`;
   } else if (parsed.kind === 'preview') {
     displayName = `输入预览 / ${safeLabel(previewLabel, `已结束预览 ${parsed.previewId}`)} / ${formatLocalTimestamp(timestamp)}`;
   } else if (parsed.kind === 'recording') {

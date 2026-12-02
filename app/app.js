@@ -1961,7 +1961,7 @@ function ensureUiDialog() {
   return uiDialogEl;
 }
 
-function uiDialogOpen({ title, message, mode, value, danger }) {
+function uiDialogOpen({ title, message, mode, value, danger, confirmLabel }) {
   return new Promise(resolve => {
     const dialog = ensureUiDialog();
     const titleEl = dialog.querySelector('.ui-app-dialog-title');
@@ -1984,7 +1984,7 @@ function uiDialogOpen({ title, message, mode, value, danger }) {
       const iconName = danger ? 'trash-2' : (mode === 'copy' ? 'copy' : (mode === 'confirm' ? 'shield-alert' : 'info'));
       markEl.innerHTML = '<i data-lucide="' + iconName + '" aria-hidden="true"></i>';
     }
-    confirmBtn.textContent = mode === 'copy' ? '复制地址' : (danger ? '确认删除' : '确定');
+    confirmBtn.textContent = confirmLabel || (mode === 'copy' ? '复制地址' : (danger ? '确认删除' : '确定'));
     confirmBtn.className = danger ? 'danger ui-app-dialog-confirm' : 'primary ui-app-dialog-confirm';
     let settled = false;
     const settle = result => {
@@ -2034,16 +2034,16 @@ function uiAlert(message, title) {
   return uiDialogOpen({ title: title || '提示', message, mode: 'alert' });
 }
 
-function uiConfirm(message, title, danger) {
-  return uiDialogOpen({ title: title || '确认操作', message, mode: 'confirm', danger: Boolean(danger) });
+function uiConfirm(message, title, danger, confirmLabel) {
+  return uiDialogOpen({ title: title || '确认操作', message, mode: 'confirm', danger: Boolean(danger), confirmLabel });
 }
 
 function uiCopy(value, title) {
   return uiDialogOpen({ title: title || '复制推流地址', message: '', mode: 'copy', value });
 }
 
-async function confirmDangerousAction(message) {
-  return await uiConfirm(message, '确认操作', true);
+async function confirmDangerousAction(message, confirmLabel) {
+  return await uiConfirm(message, '确认操作', true, confirmLabel);
 }
 
 function advancePipelineFormGeneration() {
@@ -5773,14 +5773,36 @@ function drawChartLegend(ctx, chart) {
   }
 }
 
+function smoothBitratePoints(points, windowSize = 5) {
+  const values = points.map(pointBitrate);
+  const smoothed = values.map((value, index) => {
+    if (value === null) return null;
+    let sum = 0;
+    let count = 0;
+    for (let cursor = Math.max(0, index - windowSize + 1); cursor <= index; cursor += 1) {
+      const sample = values[cursor];
+      if (sample !== null) {
+        sum += sample;
+        count += 1;
+      }
+    }
+    return count > 0 ? sum / count : null;
+  });
+  return points.map((point, index) => {
+    if (smoothed[index] === null) return point;
+    return { ...point, bitrateKbps: smoothed[index] };
+  });
+}
+
 function drawOutputBitrateChart(canvas, history, output = {}, range = {}) {
   if (!canvas) return;
   const { ctx, w, h } = prepareChartCanvas(canvas);
   const points = Array.isArray(history) ? history : [];
+  const bitratePoints = smoothBitratePoints(points);
   const chart = { left: 82, top: 38, right: 66, bottom: 48 };
   chart.width = w - chart.left - chart.right;
   chart.height = h - chart.top - chart.bottom;
-  const bitrateValues = points.map(pointBitrate).filter(Number.isFinite);
+  const bitrateValues = bitratePoints.map(pointBitrate).filter(Number.isFinite);
   const bitrateScale = niceBitrateScale(Math.max(0, ...bitrateValues));
   const fpsScale = niceFpsScale(Math.max(Number(output.targetFps) || 0, ...points.map(pointFps)));
   const timeWindow = chartTimeWindow(points, range);
@@ -5810,7 +5832,7 @@ function drawOutputBitrateChart(canvas, history, output = {}, range = {}) {
   drawChartLegend(ctx, chart);
 
   if (points.length) {
-    drawChartSeries(ctx, points, chart, timeWindow, bitrateScale, pointBitrate, '#2388ff');
+    drawChartSeries(ctx, bitratePoints, chart, timeWindow, bitrateScale, pointBitrate, '#2388ff');
     drawChartSeries(ctx, points, chart, timeWindow, fpsScale, pointFps, '#19a974');
   } else {
     drawEmptyChart(ctx, chart, '该时间段暂无监控数据');
@@ -6966,6 +6988,7 @@ function enhanceCustomSelect(selectEl) {
   panel.hidden = true;
 
   parent.insertBefore(wrapper, selectEl);
+  selectEl.hidden = true;
   wrapper.appendChild(selectEl);
   wrapper.appendChild(button);
   wrapper.appendChild(panel);
@@ -7123,6 +7146,7 @@ function enhanceDecklinkDeviceCombo() {
   panel.hidden = true;
 
   label.insertBefore(wrapper, input);
+  input.removeAttribute('list');
   wrapper.appendChild(input);
   wrapper.appendChild(arrowButton);
   wrapper.appendChild(panel);
@@ -7603,7 +7627,7 @@ async function deleteItem(collection, id) {
 async function toggleRoom(id, enabled) {
   const room = (state.rooms || []).find(item => item.id === id);
   const name = room ? `“${room.name}”` : '';
-  if (!await confirmDangerousAction(`确认${enabled ? '启用' : '停用'}本地直播间${name}？`)) return;
+  if (!await confirmDangerousAction(`确认${enabled ? '启用' : '停用'}本地直播间${name}？`, enabled ? '确认启用' : '确认停用')) return;
   await api(`/api/rooms/${id}`, { method: 'PUT', body: JSON.stringify({ enabled }) });
   await loadState();
 }
@@ -7614,7 +7638,7 @@ async function toggleDestination(id, enabled) {
   const detail = enabled
     ? '启用后，正在运行且已选择此平台的任务会立即接入该输出。'
     : '禁用后，仅该平台会立即断流，其他平台和共享中继保持运行。';
-  if (!await confirmDangerousAction(`确认${enabled ? '启用' : '停用'}输出目标${name}？\n\n${detail}`)) return;
+  if (!await confirmDangerousAction(`确认${enabled ? '启用' : '停用'}输出目标${name}？\n\n${detail}`, enabled ? '确认启用' : '确认停用')) return;
   await api(`/api/destinations/${id}`, { method: 'PUT', body: JSON.stringify({ enabled }) });
   await loadState();
 }

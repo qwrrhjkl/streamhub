@@ -52,7 +52,7 @@ const {
 } = require('./liveDelayBuffer');
 
 const BYTE_RATE_WINDOW_MS = 5 * 1000;
-const BYTE_RATE_ANCHOR_TOLERANCE_MS = 2500;
+const BYTE_RATE_ANCHOR_TOLERANCE_MS = 5000;
 const BITRATE_SHORTFALL_WARNING_PERCENT = 30;
 const TRANSPORT_STARTUP_GRACE_MS = 7500;
 const RELAY_METRIC_MAX_AGE_MS = 5 * 1000;
@@ -65,6 +65,7 @@ const DECKLINK_CHECK_TTL_MS = 30 * 1000;
 const FALLBACK_SWITCH_TIMEOUT_MS = 30 * 1000;
 const FALLBACK_RETRY_DELAY_MS = 3 * 1000;
 const OUTPUT_RESTART_DELAY_MS = 3 * 1000;
+const FPS_SPIKE_CAP_MULTIPLIER = 1.5;
 
 const COPY_ENCODER_METRIC_KEYS = [
   'speed',
@@ -1068,6 +1069,13 @@ class ProcessManager {
     const timeSec = hasFiniteMetric(currentMetrics, 'timeSec') ? Number(currentMetrics.timeSec) : undefined;
     const previousFrame = previousPoint ? Number(previousPoint.frame) : Number.NaN;
     const previousTimeSec = previousPoint ? Number(previousPoint.timeSec) : Number.NaN;
+    const targetFpsValue = Number(currentMetrics.targetFps) || 0;
+    const fpsCap = targetFpsValue > 0 ? targetFpsValue * FPS_SPIKE_CAP_MULTIPLIER : 0;
+    const clampFps = value => {
+      const numeric = Number.isFinite(Number(value)) ? Number(value) : 0;
+      if (fpsCap > 0 && numeric > fpsCap) return fpsCap;
+      return numeric;
+    };
     const fallbackMeasuredFps = (
       Number.isFinite(previousFrame) &&
       Number.isFinite(previousTimeSec) &&
@@ -1076,7 +1084,7 @@ class ProcessManager {
       timeSec > previousTimeSec &&
       frame >= previousFrame
     ) ? (frame - previousFrame) / (timeSec - previousTimeSec) : (Number(currentMetrics.fps) || 0);
-    const measuredFps = fallbackMeasuredFps;
+    const measuredFps = clampFps(fallbackMeasuredFps);
     const versionTwoFrameDelta = versionTwo && Number.isFinite(frame) && Number.isFinite(previousFrame) && !counterReset
       ? Math.max(0, frame - previousFrame)
       : 0;
@@ -1093,7 +1101,7 @@ class ProcessManager {
       ...(hasFiniteMetric(currentMetrics, 'tcpSentBytes') ? { tcpSentBytes: Number(currentMetrics.tcpSentBytes) } : {}),
       ...(hasFiniteMetric(currentMetrics, 'tcpAckedBytes') ? { tcpAckedBytes: Number(currentMetrics.tcpAckedBytes) } : {}),
       ...(hasFiniteMetric(currentMetrics, 'tcpRetransBytes') ? { tcpRetransBytes: Number(currentMetrics.tcpRetransBytes) } : {}),
-      fps: Number(currentMetrics.fps) || 0,
+      fps: clampFps(Number(currentMetrics.fps) || 0),
       measuredFps,
       targetFps: Number(currentMetrics.targetFps) || 0,
       expectedBitrateKbps: Number(currentMetrics.expectedBitrateKbps) || 0,
