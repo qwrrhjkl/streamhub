@@ -156,6 +156,16 @@ function applyTheme(theme, persist = false) {
   app.dataset.theme = nextTheme;
   if (persist) {
     try { localStorage.setItem(THEME_STORAGE_KEY, nextTheme); } catch { /* storage may be unavailable */ }
+    if (nextTheme === 'night' && (!app.dataset.sakuraSkin || app.dataset.sakuraSkin === 'slate')) {
+      app.dataset.sakuraSkin = 'night';
+      try { localStorage.setItem('streamhub-sakura-skin', 'night'); } catch {}
+    } else if (nextTheme === 'day' && app.dataset.sakuraSkin === 'night') {
+      app.dataset.sakuraSkin = 'slate';
+      try { localStorage.setItem('streamhub-sakura-skin', 'slate'); } catch {}
+    }
+    document.querySelectorAll('[data-sakura-skin]').forEach(b => {
+      b.classList.toggle('active', b.dataset.sakuraSkin === app.dataset.sakuraSkin);
+    });
   }
   if (toggle) {
     const isNight = nextTheme === 'night';
@@ -369,12 +379,6 @@ function initializePremiumInteractions() {
     element.style.removeProperty('--ui-tilt-x');
     element.style.removeProperty('--ui-tilt-y');
   };
-  let cachedTiltCard = null;
-  let cachedTiltRect = null;
-  const invalidateTiltRect = () => { cachedTiltCard = null; cachedTiltRect = null; };
-  window.addEventListener('scroll', invalidateTiltRect, { passive: true });
-  window.addEventListener('resize', invalidateTiltRect, { passive: true });
-
   const applyPointerEffects = () => {
     pointerFrame = 0;
     if (!latestPointer || !premiumMotionEnabled()) return;
@@ -387,14 +391,9 @@ function initializePremiumInteractions() {
     if (card !== activeTilt) {
       resetTilt(activeTilt);
       activeTilt = card;
-      invalidateTiltRect();
     }
     if (!card) return;
-    if (card !== cachedTiltCard || !cachedTiltRect) {
-      cachedTiltCard = card;
-      cachedTiltRect = card.getBoundingClientRect();
-    }
-    const rect = cachedTiltRect;
+    const rect = card.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const horizontal = Math.max(-0.5, Math.min(0.5, (clientX - rect.left) / rect.width - 0.5));
     const vertical = Math.max(-0.5, Math.min(0.5, (clientY - rect.top) / rect.height - 0.5));
@@ -435,6 +434,236 @@ function initializePremiumInteractions() {
     button.appendChild(ripple);
     ripple.addEventListener('animationend', () => ripple.remove(), { once: true });
   });
+  if (typeof initializeAmbientCanvas === 'function') initializeAmbientCanvas();
+}
+
+function initializeAmbientCanvas() {
+  if (typeof document === 'undefined') return;
+  const app = document.getElementById('consoleApp');
+  const trigger = document.getElementById('sakuraSchemeTrigger');
+  const menu = document.getElementById('sakuraSkinMenu');
+  if (app) {
+    const savedSkin = (typeof localStorage !== 'undefined' && localStorage.getItem('streamhub-sakura-skin')) || 'slate';
+    app.dataset.sakuraSkin = savedSkin;
+    if (savedSkin === 'night' && app.dataset.theme !== 'night') applyTheme('night', false);
+    document.querySelectorAll('[data-sakura-skin]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.sakuraSkin === savedSkin);
+      btn.addEventListener('click', () => {
+        const skin = btn.dataset.sakuraSkin || 'slate';
+        app.dataset.sakuraSkin = skin;
+        if (skin === 'night') applyTheme('night', true);
+        else if (app.dataset.theme === 'night') applyTheme('day', true);
+        try { localStorage.setItem('streamhub-sakura-skin', skin); } catch {}
+        document.querySelectorAll('[data-sakura-skin]').forEach(b => b.classList.toggle('active', b === btn));
+        redrawThemeCharts();
+      });
+    });
+  }
+  let skinOriginX = window.scrollX || 0;
+  let skinOriginY = window.scrollY || 0;
+  const setSkinMenuOpen = open => {
+    if (!menu || !trigger) return;
+    if (open) {
+      menu.hidden = false;
+      requestAnimationFrame(() => menu.classList.add('show'));
+      skinOriginX = window.scrollX || 0;
+      skinOriginY = window.scrollY || 0;
+    } else {
+      menu.classList.remove('show');
+    }
+    trigger.setAttribute('aria-expanded', String(Boolean(open)));
+  };
+  if (trigger && menu) {
+    menu.hidden = false;
+    trigger.addEventListener('click', e => {
+      e.stopPropagation();
+      const isOpen = menu.classList.contains('show');
+      setSkinMenuOpen(!isOpen);
+    });
+    document.addEventListener('click', e => {
+      if (menu.classList.contains('show') && !e.target.closest('#sakuraSchemeWidget')) {
+        setSkinMenuOpen(false);
+      }
+    });
+    window.addEventListener('scroll', () => {
+      if (menu.classList.contains('show')) {
+        const moved = Math.max(Math.abs((window.scrollX || 0) - skinOriginX), Math.abs((window.scrollY || 0) - skinOriginY));
+        if (moved >= 24) setSkinMenuOpen(false);
+      }
+    }, { passive: true });
+  }
+  const canvas = document.getElementById('consoleAmbientCanvas');
+  if (!canvas || typeof canvas.getContext !== 'function') return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  let width = 0;
+  let height = 0;
+  let dpr = 1;
+  const nodes = [];
+  const petals = [];
+  const bursts = [];
+  const NODE_COUNT = 28;
+  const PETAL_COUNT = 22;
+  let pointerX = -9999;
+  let pointerY = -9999;
+
+  const resize = () => {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    width = window.innerWidth || 1440;
+    height = window.innerHeight || 900;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  resize();
+  window.addEventListener('resize', resize, { passive: true });
+  window.addEventListener('pointermove', e => {
+    pointerX = e.clientX;
+    pointerY = e.clientY;
+  }, { passive: true });
+  window.addEventListener('click', e => {
+    if (!premiumMotionEnabled()) return;
+    const palette = ['#FE9600', '#ff758f', '#ffb7c5', '#38bdf8', '#a855f7'];
+    for (let i = 0; i < 14; i += 1) {
+      const angle = (Math.PI * 2 * i) / 14 + (Math.random() - 0.5) * 0.3;
+      const speed = 1.4 + Math.random() * 2.8;
+      bursts.push({
+        x: e.clientX,
+        y: e.clientY,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 0.6,
+        r: 2 + Math.random() * 2.5,
+        life: 1,
+        color: palette[i % palette.length],
+      });
+    }
+  }, { passive: true });
+
+  for (let i = 0; i < NODE_COUNT; i += 1) {
+    nodes.push({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      vx: (Math.random() - 0.5) * 0.35,
+      vy: (Math.random() - 0.5) * 0.35,
+      r: 1.5 + Math.random() * 2,
+      phase: Math.random() * Math.PI * 2,
+    });
+  }
+  for (let i = 0; i < PETAL_COUNT; i += 1) {
+    petals.push({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      vx: -0.35 - Math.random() * 0.55,
+      vy: 0.45 + Math.random() * 0.65,
+      size: 5 + Math.random() * 6,
+      rot: Math.random() * Math.PI * 2,
+      vRot: (Math.random() - 0.5) * 0.025,
+      flip: Math.random() * Math.PI * 2,
+      vFlip: 0.02 + Math.random() * 0.02,
+      hue: i % 4 === 0 ? 'amber' : 'sakura',
+    });
+  }
+
+  const drawFrame = () => {
+    if (document.hidden || $('#consoleApp')?.hidden) {
+      requestAnimationFrame(drawFrame);
+      return;
+    }
+    const appEl = $('#consoleApp');
+    const isNight = appEl?.dataset.theme === 'night';
+    ctx.clearRect(0, 0, width, height);
+    const activeSkin = appEl?.dataset.sakuraSkin || 'slate';
+    if (activeSkin === 'slate' || activeSkin === 'night') {
+      requestAnimationFrame(drawFrame);
+      return;
+    }
+    const dotRgb = isNight ? '254, 150, 0' : '254, 150, 0';
+    const accentRgb = isNight ? '56, 189, 248' : '236, 72, 153';
+
+    for (let i = 0; i < nodes.length; i += 1) {
+      const n = nodes[i];
+      if (premiumMotionEnabled()) {
+        n.x += n.vx;
+        n.y += n.vy;
+        n.phase += 0.02;
+        if (n.x < -20) n.x = width + 20;
+        if (n.x > width + 20) n.x = -20;
+        if (n.y < -20) n.y = height + 20;
+        if (n.y > height + 20) n.y = -20;
+      }
+      const pulse = 0.65 + 0.35 * Math.sin(n.phase);
+      const alpha = (isNight ? 0.42 : 0.32) * pulse;
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${i % 2 === 0 ? accentRgb : dotRgb}, ${alpha.toFixed(3)})`;
+      ctx.fill();
+
+      for (let j = i + 1; j < nodes.length; j += 1) {
+        const m = nodes[j];
+        const dx = n.x - m.x;
+        const dy = n.y - m.y;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < 22500) {
+          const dist = Math.sqrt(distSq);
+          const lineAlpha = (1 - dist / 150) * (isNight ? 0.14 : 0.09);
+          ctx.beginPath();
+          ctx.moveTo(n.x, n.y);
+          ctx.lineTo(m.x, m.y);
+          ctx.strokeStyle = `rgba(${dotRgb}, ${lineAlpha.toFixed(3)})`;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      }
+    }
+
+    for (let i = 0; i < petals.length; i += 1) {
+      const p = petals[i];
+      if (premiumMotionEnabled()) {
+        p.x += p.vx + Math.sin(p.flip) * 0.25;
+        p.y += p.vy;
+        p.rot += p.vRot;
+        p.flip += p.vFlip;
+        if (p.y > height + 20) { p.y = -15; p.x = Math.random() * (width + 150); }
+        if (p.x < -25) { p.x = width + 20; p.y = Math.random() * height; }
+      }
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.scale(1, 0.55 + 0.45 * Math.abs(Math.cos(p.flip)));
+      ctx.beginPath();
+      const s = p.size;
+      ctx.moveTo(0, -s);
+      ctx.bezierCurveTo(s * 0.85, -s * 0.7, s * 0.9, s * 0.55, 0, s);
+      ctx.bezierCurveTo(-s * 0.9, s * 0.55, -s * 0.85, -s * 0.7, 0, -s);
+      ctx.fillStyle = p.hue === 'amber'
+        ? (isNight ? 'rgba(254, 150, 0, 0.36)' : 'rgba(254, 150, 0, 0.28)')
+        : (isNight ? 'rgba(255, 166, 193, 0.38)' : 'rgba(255, 145, 175, 0.34)');
+      ctx.fill();
+      ctx.restore();
+    }
+
+    for (let i = bursts.length - 1; i >= 0; i -= 1) {
+      const b = bursts[i];
+      b.x += b.vx;
+      b.y += b.vy;
+      b.vy += 0.06;
+      b.life -= 0.028;
+      if (b.life <= 0) {
+        bursts.splice(i, 1);
+        continue;
+      }
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, b.life);
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r * b.life, 0, Math.PI * 2);
+      ctx.fillStyle = b.color;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (premiumMotionEnabled()) requestAnimationFrame(drawFrame);
+  };
+  requestAnimationFrame(drawFrame);
 }
 
 let state = null;
@@ -1122,7 +1351,7 @@ function show(view) {
   if ($('#topbarPageTitle')) $('#topbarPageTitle').textContent = meta.title;
   if ($('#topbarPageKicker')) $('#topbarPageKicker').textContent = meta.kicker;
   if ($('#consoleApp')) $('#consoleApp').dataset.currentView = view;
-  if (view !== 'distribution') releaseAllPipelineCardMonitors();
+  if (!['dashboard', 'distribution'].includes(view)) releaseAllPipelineCardMonitors();
   else requestAnimationFrame(syncPipelineCardMonitors);
   if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -1284,12 +1513,10 @@ function formatSystemRate(value, fallback = '采样中') {
   return `${(value / (1024 ** 3)).toFixed(1)} GB/s`;
 }
 
-function formatSystemNetworkRate(value, fallback = '采样中', unit = 'auto') {
+function formatSystemNetworkRate(value, fallback = '采样中') {
   if (!Number.isFinite(value) || value < 0) return fallback;
   const bitsPerSecond = value * 8;
   if (!Number.isFinite(bitsPerSecond)) return fallback;
-  const forcedDivisor = unit === 'Gbps' ? 1_000_000_000 : unit === 'Mbps' ? 1_000_000 : unit === 'Kbps' ? 1_000 : 0;
-  if (forcedDivisor) return `${(bitsPerSecond / forcedDivisor).toFixed(1)} ${unit}`;
   if (bitsPerSecond === 0) return '0 Kbps';
   if (bitsPerSecond < 1_000_000) return `${(bitsPerSecond / 1_000).toFixed(1)} Kbps`;
   if (bitsPerSecond < 1_000_000_000) return `${(bitsPerSecond / 1_000_000).toFixed(1)} Mbps`;
@@ -1654,8 +1881,8 @@ async function loadSystemStatus({ silent = false } = {}) {
   }
 }
 
-function metric(label, value, unit = '') {
-  return `<div class="metric-card"><span class="metric-label">${label}</span><strong class="metric-value">${escapeHtml(value)}${unit ? ` <small>${escapeHtml(unit)}</small>` : ''}</strong></div>`;
+function metric(label, value, unit = '', tone = '', caption = '') {
+  return `<div class="metric-card" ${tone ? `data-tone="${escapeHtml(tone)}"` : ''}><span class="metric-label">${label}</span><strong class="metric-value">${escapeHtml(value)}${unit ? ` <small>${escapeHtml(unit)}</small>` : ''}</strong>${caption ? `<small class="metric-caption">${escapeHtml(caption)}</small>` : ''}</div>`;
 }
 
 function currentHost() {
@@ -1720,7 +1947,8 @@ function ensureUiDialog() {
   uiDialogEl.innerHTML = `
     <div class="ui-app-dialog-shell">
       <header class="ui-app-dialog-head">
-        <div><h2 class="ui-app-dialog-title"></h2><p class="ui-app-dialog-message" hidden></p></div>
+        <div class="ui-app-dialog-mark" aria-hidden="true"><i data-lucide="sparkles"></i></div>
+        <div class="ui-app-dialog-heading"><h2 class="ui-app-dialog-title"></h2><p class="ui-app-dialog-message" hidden></p></div>
         <button class="icon-button ui-app-dialog-close" type="button" aria-label="关闭" title="关闭"><i data-lucide="x" aria-hidden="true"></i></button>
       </header>
       <label class="ui-app-dialog-copy" hidden><span>完整地址</span><input class="ui-app-dialog-input" readonly></label>
@@ -1749,7 +1977,14 @@ function uiDialogOpen({ title, message, mode, value, danger }) {
     copyWrap.hidden = mode !== 'copy';
     inputEl.value = mode === 'copy' ? (value || '') : '';
     cancelBtn.hidden = mode === 'alert';
-    confirmBtn.textContent = mode === 'copy' ? '复制' : '确定';
+    dialog.dataset.mode = mode || 'alert';
+    dialog.dataset.danger = danger ? 'true' : 'false';
+    const markEl = dialog.querySelector('.ui-app-dialog-mark');
+    if (markEl) {
+      const iconName = danger ? 'trash-2' : (mode === 'copy' ? 'copy' : (mode === 'confirm' ? 'shield-alert' : 'info'));
+      markEl.innerHTML = '<i data-lucide="' + iconName + '" aria-hidden="true"></i>';
+    }
+    confirmBtn.textContent = mode === 'copy' ? '复制地址' : (danger ? '确认删除' : '确定');
     confirmBtn.className = danger ? 'danger ui-app-dialog-confirm' : 'primary ui-app-dialog-confirm';
     let settled = false;
     const settle = result => {
@@ -2753,17 +2988,128 @@ function renderStudioTabs() {
   });
 }
 
+let activeSceneStageClipIndex = 0;
+
+function renderSceneStageMonitor() {
+  const video = $('#sceneStageVideo');
+  const empty = $('#sceneStageEmpty');
+  const statusText = $('#sceneStageStatusText');
+  const metaText = $('#sceneStageMetaText');
+  const sourceBadge = $('#sceneStageSourceBadge');
+  const watermarksEl = $('#sceneStageWatermarks');
+  const clipbar = $('#sceneStageClipbar');
+  if (!video || !empty) return;
+
+  const draft = sceneDraft || emptySceneDraft();
+  const isStream = draft.sourceType === 'stream';
+  if (sourceBadge) sourceBadge.textContent = isStream ? '网络流直通' : '视频列表轮播';
+
+  const watermarks = Array.isArray(draft.watermarks) ? draft.watermarks : [];
+  if (watermarksEl) {
+    watermarksEl.innerHTML = watermarks.map((wm, idx) =>
+      `<img class="scene-stage-wm-layer" src="${escapeHtml(wm.url || '')}" alt="${escapeHtml(wm.name || '水印')}" style="z-index:${idx + 1}">`
+    ).join('');
+  }
+
+  if (isStream) {
+    const streamUrl = (draft.stream && draft.stream.url || '').trim();
+    video.pause();
+    video.removeAttribute('src');
+    video.dataset.assetId = '';
+    video.hidden = true;
+    empty.hidden = false;
+    if (statusText) statusText.textContent = streamUrl ? `网络流信号源：${streamUrl}` : '尚未填写网络流地址';
+    if (metaText) metaText.textContent = streamUrl ? '保存场景并在分发任务中启动后即可实时拉流转推' : '支持 RTMP / RTMPS / SRT / HLS 直播流地址';
+    if (clipbar) clipbar.innerHTML = `<div class="scene-clipbar-info"><span>信号模式：外部网络流</span>${watermarks.length ? `<span>叠加水印：${watermarks.length} 层</span>` : '<span>无叠加水印</span>'}</div>`;
+    return;
+  }
+
+  const playlist = Array.isArray(draft.playlist) ? draft.playlist : [];
+  const assets = playlist.map((id, index) => ({ id, index, asset: findMediaAsset(id) }));
+  const validAssets = assets.filter(item => Boolean(item.asset));
+
+  if (!validAssets.length) {
+    video.pause();
+    video.removeAttribute('src');
+    video.dataset.assetId = '';
+    video.hidden = true;
+    empty.hidden = false;
+    if (statusText) statusText.textContent = '当前场景播放列表为空';
+    if (metaText) metaText.textContent = '点击下方「添加视频」从素材库选择视频，即可在此 16:9 舞台实时预监画面';
+    if (clipbar) clipbar.innerHTML = `<div class="scene-clipbar-info"><span>0 个视频素材</span><button type="button" class="scene-clipbar-add" data-action="open-scene-media-picker">+ 添加视频素材</button></div>`;
+    bindRendererActions(clipbar);
+    return;
+  }
+
+  if (activeSceneStageClipIndex >= validAssets.length || activeSceneStageClipIndex < 0) {
+    activeSceneStageClipIndex = 0;
+  }
+  const current = validAssets[activeSceneStageClipIndex] || validAssets[0];
+  const asset = current.asset;
+
+  if (video.dataset.assetId !== asset.id) {
+    video.src = asset.url;
+    video.dataset.assetId = asset.id;
+    video.load();
+    video.play().catch(() => {});
+  }
+  video.hidden = false;
+  empty.hidden = true;
+
+  if (clipbar) {
+    const totalSec = validAssets.reduce((sum, item) => sum + (Number(item.asset?.durationSec) || 0), 0);
+    const boundPipelines = (state.pipelines || []).filter(p => p.input && p.input.type === 'scene' && p.input.sceneId === selectedSceneId);
+    const boundText = boundPipelines.length ? boundPipelines.map(p => p.name).join(' / ') : '未绑定分发任务';
+    clipbar.innerHTML = `
+      <div class="scene-inspector-grid">
+        <div class="scene-inspector-cell"><span>当前预监素材</span><strong>${escapeHtml(asset.name)}</strong></div>
+        <div class="scene-inspector-cell"><span>画幅与编码</span><strong>${escapeHtml(asset.width || 1920)}×${escapeHtml(asset.height || 1080)} · ${escapeHtml((asset.videoCodec || 'H.264').toUpperCase())}</strong></div>
+        <div class="scene-inspector-cell"><span>单段/总时长</span><strong>${escapeHtml(formatMediaDuration(asset.durationSec))} / ${escapeHtml(formatMediaDuration(totalSec))}</strong></div>
+        <div class="scene-inspector-cell"><span>文件体积</span><strong>${escapeHtml(formatMediaBytes(asset.sizeBytes))}</strong></div>
+        <div class="scene-inspector-cell"><span>独立水印图层</span><strong>${watermarks.length} 层叠加</strong></div>
+        <div class="scene-inspector-cell"><span>关联分发任务</span><strong>${escapeHtml(boundText)}</strong></div>
+      </div>
+      <div class="scene-clipbar-tracks">
+        ${validAssets.map((item, vIdx) => `
+          <button type="button" class="scene-clip-pill ${vIdx === activeSceneStageClipIndex ? 'active' : ''}" data-action="preview-scene-clip" data-index="${vIdx}">
+            <span class="scene-clip-num">${vIdx + 1}</span>
+            <strong>${escapeHtml(item.asset.name)}</strong>
+            <small>${escapeHtml(formatMediaDuration(item.asset.durationSec))}</small>
+          </button>
+        `).join('')}
+        <button type="button" class="scene-clip-pill scene-clip-add-btn" data-action="open-scene-media-picker">+ 添加视频</button>
+      </div>`;
+    bindRendererActions(clipbar);
+  }
+}
+
 function renderSceneRail() {
   const scenes = state.scenes || [];
+  const pipelines = state.pipelines || [];
   $('#sceneCount').textContent = String(scenes.length);
-  $('#sceneRail').innerHTML = scenes.map(scene => {
+  $('#sceneRail').innerHTML = scenes.map((scene, idx) => {
     const active = scene.id === selectedSceneId;
+    const playlist = Array.isArray(scene.playlist) ? scene.playlist : [];
+    const totalSec = playlist.reduce((sum, id) => {
+      const a = findMediaAsset(id);
+      return sum + (Number(a && a.durationSec) || 0);
+    }, 0);
     const sourceLabel = scene.sourceType === 'stream'
-      ? '网络流'
-      : `${(scene.playlist || []).length} 个视频`;
+      ? '网络流直通'
+      : `${playlist.length} 个视频 · ${formatMediaDuration(totalSec)}`;
+    const boundPipelines = pipelines.filter(p => p.input && p.input.type === 'scene' && p.input.sceneId === scene.id);
+    const boundBadge = boundPipelines.length
+      ? `<span class="scene-rail-bound">关联：${escapeHtml(boundPipelines.map(p => p.name).join(' / '))}</span>`
+      : '<span class="scene-rail-unbound">未绑定分发任务</span>';
     return `<div class="scene-rail-item ${active ? 'active' : ''}">
       <button type="button" data-action="select-scene" data-id="${escapeHtml(scene.id)}" aria-current="${active ? 'true' : 'false'}">
-        <strong>${escapeHtml(scene.name)}</strong><span>${escapeHtml(sourceLabel)}</span>
+        <div class="scene-rail-top">
+          <span class="scene-rail-code">SC-0${idx + 1}</span>
+          <span class="scene-rail-type">${scene.sourceType === 'stream' ? 'LIVE URL' : 'PLAYLIST'}</span>
+        </div>
+        <strong>${escapeHtml(scene.name)}</strong>
+        <span>${escapeHtml(sourceLabel)}</span>
+        ${boundBadge}
       </button>
       <button class="danger scene-delete-icon icon-button" type="button" data-action="delete-scene" data-id="${escapeHtml(scene.id)}" title="删除场景" aria-label="删除场景 ${escapeHtml(scene.name)}"><i data-lucide="trash-2" aria-hidden="true"></i></button>
     </div>`;
@@ -2782,24 +3128,33 @@ function renderSceneSourceType() {
   $$('[data-scene-source-panel]').forEach(panel => {
     panel.hidden = panel.dataset.sceneSourcePanel !== type;
   });
+  renderSceneStageMonitor();
 }
 
 function renderScenePlaylist() {
   const playlist = sceneDraft.playlist || [];
   $('#scenePlaylist').innerHTML = playlist.map((mediaId, index) => {
     const asset = findMediaAsset(mediaId);
-    return `<div class="scene-playlist-item">
+    const meta = asset
+      ? `${formatMediaDuration(asset.durationSec)} · ${asset.width || 1920}×${asset.height || 1080} · ${formatMediaBytes(asset.sizeBytes)}`
+      : mediaId;
+    return `<div class="scene-playlist-item ${index === activeSceneStageClipIndex ? 'is-previewing' : ''}">
       <span class="scene-playlist-order">${index + 1}</span>
-      <div><strong>${escapeHtml(asset ? asset.name : '素材已删除')}</strong><small>${escapeHtml(asset ? formatMediaDuration(asset.durationSec) : mediaId)}</small></div>
+      <div class="scene-playlist-copy">
+        <strong>${escapeHtml(asset ? asset.name : '素材已删除')}</strong>
+        <small>${escapeHtml(meta)}</small>
+      </div>
       <div class="scene-playlist-actions">
+        <button class="scene-preview-clip-btn" type="button" data-action="preview-scene-clip" data-index="${index}" title="在上方舞台预监此视频">预监画面</button>
         <button class="icon-button" type="button" data-action="move-scene-media" data-index="${index}" data-direction="-1" title="上移" aria-label="上移 ${escapeHtml(asset && asset.name || '视频')}" ${index === 0 ? 'disabled' : ''}><i data-lucide="chevron-up" aria-hidden="true"></i></button>
         <button class="icon-button" type="button" data-action="move-scene-media" data-index="${index}" data-direction="1" title="下移" aria-label="下移 ${escapeHtml(asset && asset.name || '视频')}" ${index === playlist.length - 1 ? 'disabled' : ''}><i data-lucide="chevron-down" aria-hidden="true"></i></button>
         <button class="danger" type="button" data-action="remove-scene-media" data-index="${index}">移除</button>
       </div>
     </div>`;
-  }).join('') || '<p class="studio-empty">播放列表为空，点击“添加视频”从素材库选择。</p>';
+  }).join('') || '<p class="studio-empty">播放列表为空，点击「添加视频」从素材库选择。</p>';
   bindRendererActions($('#scenePlaylist'));
   refreshIcons();
+  renderSceneStageMonitor();
 }
 
 function renderSceneWatermarks() {
@@ -2818,6 +3173,7 @@ function renderSceneWatermarks() {
     : '当前场景不叠加独立水印。';
   bindRendererActions($('#sceneWatermarkList'));
   refreshIcons();
+  renderSceneStageMonitor();
 }
 
 function renderSceneWorkspace() {
@@ -2831,8 +3187,9 @@ function renderSceneWorkspace() {
       sceneDraft = emptySceneDraft();
     }
   }
+  activeSceneStageClipIndex = 0;
   renderSceneRail();
-  $('#sceneFormTitle').textContent = selectedSceneId ? '编辑场景' : '新建场景';
+  $('#sceneFormTitle').textContent = selectedSceneId ? `编辑场景 · ${sceneDraft.name || ''}` : '新建场景';
   $('#sceneName').value = sceneDraft.name || '';
   $('#sceneStreamUrl').value = sceneDraft.stream && sceneDraft.stream.url || '';
   $('#deleteSceneBtn').hidden = !selectedSceneId;
@@ -3687,84 +4044,594 @@ function pipelineCardStatusMessageSignature(pipeline) {
   return '';
 }
 
+let dashboardPipelineStructureSignature = '';
 let summaryCardsSignature = '';
-let dashboardPipelineCardsSignature = '';
+let healthPillSignature = '';
+
+function renderDashboardQuickHub() {
+  const hub = $('#dashboardQuickHub');
+  if (!hub) return;
+  const scenes = state.scenes || [];
+  const destinations = state.destinations || [];
+  const pipelines = state.pipelines || [];
+
+  const sceneRows = scenes.map((scene, idx) => {
+    const playlist = Array.isArray(scene.playlist) ? scene.playlist : [];
+    const totalSec = playlist.reduce((sum, id) => {
+      const a = findMediaAsset(id);
+      return sum + (Number(a && a.durationSec) || 0);
+    }, 0);
+    const bound = pipelines.filter(p => p.input && p.input.type === 'scene' && p.input.sceneId === scene.id);
+    return `<div class="quick-hub-row">
+      <div class="quick-hub-main">
+        <span class="quick-hub-code">SC-0${idx + 1}</span>
+        <div>
+          <strong>${escapeHtml(scene.name)}</strong>
+          <small>${scene.sourceType === 'stream' ? '网络流' : `${playlist.length} 个视频 (${formatMediaDuration(totalSec)})`}${bound.length ? ` · 绑定 ${escapeHtml(bound[0].name)}` : ''}</small>
+        </div>
+      </div>
+      <div class="quick-hub-actions">
+        <button type="button" class="quick-hub-btn" data-action="jump-scene" data-id="${escapeHtml(scene.id)}">编排画面</button>
+      </div>
+    </div>`;
+  }).join('') || '<p class="quick-hub-empty">暂无场景</p>';
+
+  const destRows = destinations.map((d, idx) => {
+    const enabled = d.enabled !== false;
+    const protocol = String(d.protocol || 'rtmp').toUpperCase();
+    const target = destinationTarget(d);
+    const bound = pipelines.filter(p => (p.destinationIds || []).includes(d.id));
+    const liveBound = bound.some(p => pipelineStatusIsActive(pipelineRuntimeStatus(p)));
+    return `<div class="quick-hub-row ${enabled ? '' : 'is-disabled'}">
+      <div class="quick-hub-main">
+        <span class="quick-hub-proto ${liveBound ? 'is-live' : ''}">${escapeHtml(protocol)}</span>
+        <div>
+          <strong>${escapeHtml(d.name)}</strong>
+          <small title="${escapeHtml(target || '')}">${escapeHtml(target || '未配置地址')}</small>
+        </div>
+      </div>
+      <div class="quick-hub-actions">
+        ${target ? `<button type="button" class="icon-button" data-action="copy-text" data-value="${escapeHtml(target)}" title="复制推流地址"><i data-lucide="copy" aria-hidden="true"></i></button>` : ''}
+        <button type="button" class="icon-button" data-action="toggle-destination" data-id="${escapeHtml(d.id)}" data-enabled="${d.enabled === false}" title="${enabled ? '停用目标' : '启用目标'}"><i data-lucide="power" aria-hidden="true"></i></button>
+        <button type="button" class="quick-hub-btn" data-action="edit-destination" data-id="${escapeHtml(d.id)}">编辑</button>
+      </div>
+    </div>`;
+  }).join('') || '<p class="quick-hub-empty">暂无推流目标</p>';
+
+  hub.innerHTML = `
+    <div class="quick-hub-group">
+      <header class="quick-hub-group-head">
+        <span><i data-lucide="layers-3" aria-hidden="true"></i>场景编排 (${scenes.length})</span>
+        <button type="button" class="quick-hub-link" data-action="jump-view" data-view="scenes">打开工作台 →</button>
+      </header>
+      <div class="quick-hub-list">${sceneRows}</div>
+    </div>
+    <div class="quick-hub-group">
+      <header class="quick-hub-group-head">
+        <span><i data-lucide="send" aria-hidden="true"></i>推流目标端点 (${destinations.length})</span>
+        <button type="button" class="quick-hub-link" data-action="create-destination">+ 新建目标</button>
+      </header>
+      <div class="quick-hub-list">${destRows}</div>
+    </div>`;
+  bindRendererActions(hub);
+  refreshIcons();
+}
 
 function renderSummary() {
   const monitor = state.monitor || { totals: {} };
+  const pipelines = state.pipelines || [];
+  const rooms = state.rooms || [];
+  const destinations = state.destinations || [];
+  const enabledDestCount = destinations.filter(d => d.enabled !== false).length;
+  const activePipelines = Number(monitor.totals.pipelines) || 0;
+  const activeOutputs = Number(monitor.totals.outputs) || 0;
+  const errorOutputs = Number(monitor.totals.errors) || 0;
+
   const totalBitrate = formatActualBitrate({
     bitrateKbps: monitor.totals.bitrateKbps,
     actualBitrateAvailable: Boolean(monitor.totals.actualBitrateAvailable),
     actualBitrateStatus: monitor.totals.actualBitrateSampling ? 'sampling' : 'unavailable',
   });
-  const cardsSignature = `${(state.rooms || []).length}|${monitor.totals.pipelines || 0}|${monitor.totals.outputs || 0}|${totalBitrate}|${monitor.totals.errors || 0}`;
-  if (cardsSignature !== summaryCardsSignature) {
-    summaryCardsSignature = cardsSignature;
-    $('#summaryCards').innerHTML = [
-      metric('本地直播间', (state.rooms || []).length),
-      metric('运行任务', monitor.totals.pipelines || 0),
-      metric('输出路数', monitor.totals.outputs || 0),
-      metric('实际输出总码率', totalBitrate),
-      metric('异常输出', monitor.totals.errors || 0),
-    ].join('');
+
+  const healthPill = $('#dashboardHealthPill');
+  const healthSignature = `${errorOutputs}|${activePipelines}|${totalBitrate}`;
+  if (healthPill && healthSignature !== healthPillSignature) {
+    healthPillSignature = healthSignature;
+    healthPill.className = `command-health-pill ${errorOutputs > 0 ? 'is-danger' : activePipelines > 0 ? 'is-live' : ''}`;
+    healthPill.innerHTML = `<i></i>${errorOutputs > 0 ? `${errorOutputs} 路异常` : activePipelines > 0 ? `${activePipelines} 路在线 · ${totalBitrate}` : '系统待命'}`;
   }
 
-  const pipelineSignature = JSON.stringify((state.pipelines || []).map(p => {
+  const displayBitrate = (totalBitrate === '不可用' || totalBitrate === '采样中') ? '0.0 Mbps' : totalBitrate;
+  const bitrateMatch = String(displayBitrate).match(/^([0-9.]+)\s*(.*)$/);
+  const bitrateNum = bitrateMatch ? bitrateMatch[1] : displayBitrate;
+  const bitrateUnit = (bitrateMatch && bitrateMatch[2]) ? bitrateMatch[2] : '';
+
+  const cardsSignature = `${activeOutputs}|${bitrateNum}|${bitrateUnit}|${activePipelines}|${pipelines.length}|${enabledDestCount}|${destinations.length}|${rooms.length}|${errorOutputs}`;
+  if (cardsSignature !== summaryCardsSignature) {
+    summaryCardsSignature = cardsSignature;
+  $('#summaryCards').innerHTML = `
+    <article class="metric-card is-lead" data-tone="bitrate" data-action="jump-view" data-view="monitor" role="button" tabindex="0" style="--card-accent:#3b82f6">
+      <div class="metric-card-top"><span>实际输出总码率</span><small>${activeOutputs} 路活跃</small></div>
+      <strong class="metric-card-value">${escapeHtml(bitrateNum)}${bitrateUnit ? `<span class="metric-unit"> ${escapeHtml(bitrateUnit)}</span>` : ''}</strong>
+    </article>
+    <article class="metric-card" data-tone="${activePipelines > 0 ? 'running' : 'neutral'}" data-action="jump-view" data-view="distribution" role="button" tabindex="0" style="--card-accent:#38bdf8">
+      <div class="metric-card-top"><span>分发任务运行</span><small>${Math.max(0, pipelines.length - activePipelines)} 路待命</small></div>
+      <strong class="metric-card-value">${activePipelines}<span class="metric-unit"> / ${pipelines.length}</span></strong>
+    </article>
+    <article class="metric-card" data-tone="${activeOutputs > 0 ? 'outputs' : 'neutral'}" data-action="jump-view" data-view="destinations" role="button" tabindex="0" style="--card-accent:#14b8a6">
+      <div class="metric-card-top"><span>输出目标端点</span><small>${enabledDestCount} 个启用</small></div>
+      <strong class="metric-card-value">${activeOutputs}<span class="metric-unit"> / ${destinations.length}</span></strong>
+    </article>
+    <article class="metric-card" data-tone="rooms" data-action="jump-view" data-view="rooms" role="button" tabindex="0" style="--card-accent:#8b5cf6">
+      <div class="metric-card-top"><span>本地直播间</span><small>RTMP 1935</small></div>
+      <strong class="metric-card-value">${rooms.length}<span class="metric-unit"> 通道</span></strong>
+    </article>
+    <article class="metric-card" data-tone="${errorOutputs > 0 ? 'danger' : 'healthy'}" data-action="jump-view" data-view="logs" role="button" tabindex="0" style="--card-accent:${errorOutputs > 0 ? '#ef4444' : '#22c55e'}">
+      <div class="metric-card-top"><span>异常与断流告警</span><small>${errorOutputs > 0 ? '链路告警' : '0 丢包'}</small></div>
+      <strong class="metric-card-value">${errorOutputs}</strong>
+    </article>`;
+  bindRendererActions($('#summaryCards'));
+  }
+
+  renderDashboardQuickHub();
+
+  const dashPipelineEl = $('#dashboardPipelineCards');
+  if (!dashPipelineEl || dashPipelineEl.hidden) {
+    renderTopbarTelemetry();
+    return;
+  }
+
+  const switchableIds = new Set(runningStudioPipelines(pipelines, state.monitor || {}).map(item => item.id));
+  const dashSig = JSON.stringify(pipelines.map(p => ({
+    id: p.id,
+    name: p.name,
+    input: p.input,
+    destinationIds: p.destinationIds,
+    mode: p.mode,
+    status: pipelineRuntimeStatus(p),
+    program: state.programs && state.programs[p.id],
+    switchable: switchableIds.has(p.id),
+  })));
+
+  if (dashboardPipelineStructureSignature === dashSig && $('#dashboardPipelineCards')?.children.length) {
+    updatePipelineCardRuntime(pipelines);
+    renderTopbarTelemetry();
+    return;
+  }
+  dashboardPipelineStructureSignature = dashSig;
+
+  const cards = pipelines.map((p, idx) => {
     const status = pipelineRuntimeStatus(p);
-    return [
-      p.name,
-      describePipelineInput(p),
-      (p.destinationIds || []).length,
-      status,
-      p.mode || 'shared-relay',
-      pipelineRuntimeMessage(p),
-    ];
-  }));
-  if (pipelineSignature !== dashboardPipelineCardsSignature) {
-    dashboardPipelineCardsSignature = pipelineSignature;
-    const cards = (state.pipelines || []).map(p => {
-      const status = pipelineRuntimeStatus(p);
-      const destinations = (p.destinationIds || []).length;
-      const message = pipelineRuntimeMessage(p);
-      return `<article class="dashboard-pipeline-card ${escapeHtml(status)}">
-        <div class="dashboard-pipeline-card-head"><div><strong>${escapeHtml(p.name)}</strong><small>${escapeHtml(describePipelineInput(p))}</small></div><span class="badge ${escapeHtml(status)}">${escapeHtml(pipelineStatusLabel(status))}</span></div>
-        <div class="dashboard-pipeline-card-meta"><span>${destinations} 路输出</span><span>${escapeHtml(p.mode || 'shared-relay')}</span></div>
-        ${message ? `<p class="dashboard-pipeline-message">${escapeHtml(message)}</p>` : ''}
-      </article>`;
-    }).join('');
-    $('#dashboardPipelineCards').innerHTML = cards || '<p class="dashboard-empty">还没有分发任务。</p>';
+    const active = pipelineStatusIsActive(status);
+    const inputMeta = pipelineInputTypeMeta(p);
+    const monitorSummary = pipelineMonitorSummary(p);
+    const modeKey = p.mode || 'shared-relay';
+    const modeText = modeKey === 'shared-relay' ? '共享转推' : '直连推送';
+    const resolution = p.settings?.video?.outputResolution || '1920x1080';
+    const fps = p.settings?.video?.fps || '59.94';
+    const switchable = switchableIds.has(p.id);
+    const destObjs = (p.destinationIds || []).map(id => findDestination(id)).filter(Boolean);
+    const destPills = destObjs.length
+      ? destObjs.map(d => `<button type="button" class="multiview-dest-chip" data-action="edit-destination" data-id="${escapeHtml(d.id)}" title="点击编辑推流目标：${escapeHtml(d.name)}"><i data-lucide="send" aria-hidden="true"></i><span>${escapeHtml(d.name)}</span><small>${escapeHtml((d.protocol || 'rtmp').toUpperCase())}</small></button>`).join('')
+      : '<span class="multiview-dest-empty">未绑定目标</span>';
+    const sceneJump = (p.input && p.input.type === 'scene' && p.input.sceneId)
+      ? `<button type="button" class="multiview-scene-chip" data-action="jump-scene" data-id="${escapeHtml(p.input.sceneId)}" title="点击进入场景编排"><i data-lucide="layers-3" aria-hidden="true"></i>编排场景</button>`
+      : '';
+    const primaryBtn = active
+      ? `<button type="button" class="multiview-action-btn is-stop" data-action="stop-pipeline" data-id="${escapeHtml(p.id)}"><i data-lucide="square" aria-hidden="true"></i>停止</button>`
+      : `<button type="button" class="multiview-action-btn is-start" data-action="start-pipeline" data-id="${escapeHtml(p.id)}"><i data-lucide="play" aria-hidden="true"></i>启动</button>`;
+
+    return `<article class="dashboard-multiview-card ${escapeHtml(status)}" data-pipeline-id="${escapeHtml(p.id)}">
+      <div class="pipeline-card-preview multiview-monitor" data-monitor-pipeline-id="${escapeHtml(p.id)}">
+        <img class="pipeline-card-monitor-image" data-monitor-image="${escapeHtml(p.id)}" alt="" hidden>
+        <div class="pipeline-card-preview-top">
+          <div class="multiview-top-left">
+            <span class="multiview-ch-tag">PGM-0${idx + 1}</span>
+            <span class="pipeline-card-state"><i aria-hidden="true"></i>${escapeHtml(pipelineStatusLabel(status))}</span>
+          </div>
+          <span class="pipeline-card-output-count">${destObjs.length} 路输出</span>
+        </div>
+        <button class="pipeline-card-preview-trigger" data-action="preview-pipeline" data-id="${escapeHtml(p.id)}" type="button" aria-label="全屏预监 ${escapeHtml(p.name)}">
+          <span class="pipeline-card-monitor-placeholder" data-monitor-placeholder="${escapeHtml(p.id)}">
+            <i data-lucide="${inputMeta.icon}" aria-hidden="true"></i>
+            <strong data-monitor-status="${escapeHtml(p.id)}">正在连接实时画面</strong>
+            <small>${escapeHtml(inputMeta.label)} · ${escapeHtml(describePipelineInput(p))}</small>
+          </span>
+          <span class="pipeline-preview-affordance" aria-hidden="true"><i data-lucide="maximize-2"></i></span>
+        </button>
+        <div class="pipeline-card-preview-meta">
+          <span data-monitor-meta="${escapeHtml(p.id)}">${escapeHtml(resolution)} · ${escapeHtml(fps)} fps</span>
+          <span class="multiview-live-telemetry"><strong data-runtime-bitrate="${escapeHtml(p.id)}">${escapeHtml(monitorSummary.bitrate)}</strong> · <strong data-runtime-fps="${escapeHtml(p.id)}">${escapeHtml(monitorSummary.fps)}</strong></span>
+        </div>
+      </div>
+      <div class="multiview-card-body">
+        <div class="multiview-title-row">
+          <div>
+            <h3>${escapeHtml(p.name)}</h3>
+            <p title="${escapeHtml(describePipelineInput(p))}">${escapeHtml(inputMeta.label)}：${escapeHtml(describePipelineInput(p))}</p>
+          </div>
+          <span class="multiview-mode-tag">${escapeHtml(modeText)}</span>
+        </div>
+        <div class="multiview-routing-row">
+          <div class="multiview-destinations">${destPills}${sceneJump}</div>
+        </div>
+        <footer class="multiview-card-footer">
+          <div class="multiview-controls">
+            ${primaryBtn}
+            <button type="button" class="multiview-action-btn" data-action="edit-pipeline" data-id="${escapeHtml(p.id)}"><i data-lucide="sliders-horizontal" aria-hidden="true"></i>配置</button>
+            <button type="button" class="multiview-action-btn" data-action="open-studio-switcher" data-id="${escapeHtml(p.id)}" ${switchable ? '' : 'disabled'} title="${switchable ? '打开画面切换台' : '共享转推运行后可用'}"><i data-lucide="arrow-right-left" aria-hidden="true"></i>切换台</button>
+            <button type="button" class="multiview-action-btn" data-action="preview-pipeline" data-id="${escapeHtml(p.id)}" title="弹出大图监看"><i data-lucide="monitor-play" aria-hidden="true"></i>监看</button>
+          </div>
+        </footer>
+      </div>
+    </article>`;
+  }).join('');
+
+  $('#dashboardPipelineCards').innerHTML = cards || '<p class="dashboard-empty">还没有分发任务。</p>';
+  bindRendererActions($('#dashboardPipelineCards'));
+  refreshIcons();
+  if ($('#view-dashboard')?.classList.contains('active')) {
+    syncPipelineCardMonitors();
   }
   renderTopbarTelemetry();
+}
+
+function dashboardResourceMeta(resource) {
+  const data = resource.data || {};
+  const available = systemResourceAvailable(resource);
+  const pct = available && Number.isFinite(resource.value) ? Math.max(0, Math.min(100, resource.value)) : 0;
+  const statusLabel = !available ? '离线' : pct >= 85 ? '高负载' : pct >= 65 ? '偏高' : '正常';
+  if (resource.type === 'cpu') {
+    const model = (data.model || '多核服务器处理器').replace(/\(R\)|\(TM\)|CPU|Processor/gi, '').replace(/\s+/g, ' ').trim();
+    const speed = formatSystemClock(data.averageSpeedMhz);
+    const totalCoresNum = Number.isFinite(data.logicalCores) ? data.logicalCores : null;
+    const usedCoresNum = totalCoresNum ? (totalCoresNum * (pct / 100)) : null;
+    const usedCoresStr = totalCoresNum
+      ? (usedCoresNum > 0 && usedCoresNum < 1 ? `${Math.round(usedCoresNum * 1000)}m` : `${usedCoresNum.toFixed(2)} Core`)
+      : `${pct.toFixed(1)}%`;
+    const totalCoresStr = totalCoresNum ? `${totalCoresNum.toFixed(2)} Core` : (speed || '实时采样');
+    const freeCoresStr = totalCoresNum ? `${Math.max(0, totalCoresNum - usedCoresNum).toFixed(2)} Core` : (`${(100 - pct).toFixed(1)}%`);
+    const cores = Number.isFinite(data.logicalCores) ? (data.logicalCores + ' 线程') : '实时采样';
+    const load = Number.isFinite(data.loadAverage1m) ? ('负载 ' + data.loadAverage1m.toFixed(2)) : ('运行 ' + formatSystemUptime(data.uptimeSec));
+    return {
+      icon: 'cpu',
+      badge: '处理器',
+      subtitle: model,
+      specs: [
+        ['主频速度', speed],
+        ['逻辑核心', cores],
+        ['系统状态', load],
+      ],
+      ringSpecs: [
+        ['已用', usedCoresStr],
+        ['总量', totalCoresStr],
+        ['剩余', freeCoresStr],
+        ['状态', statusLabel, true],
+      ],
+    };
+  }
+  if (resource.type === 'memory') {
+    const used = formatSystemBytes(data.usedBytes);
+    const avail = formatSystemBytes(data.availableBytes);
+    const total = formatSystemBytes(data.totalBytes);
+    const gib = (bytes) => Number.isFinite(bytes) && bytes >= 0 ? `${(bytes / (1024 ** 3)).toFixed(2)} GiB` : '--';
+    return {
+      icon: 'memory-stick',
+      badge: '系统内存',
+      subtitle: total + ' DDR 物理内存',
+      specs: [
+        ['已用内存', used],
+        ['可用余量', avail],
+        ['总计容量', total],
+      ],
+      ringSpecs: [
+        ['已用', gib(data.usedBytes)],
+        ['总量', gib(data.totalBytes)],
+        ['剩余', gib(data.availableBytes)],
+        ['状态', statusLabel, true],
+      ],
+    };
+  }
+  if (resource.type === 'disk') {
+    const readRate = formatSystemRate(data.readBytesPerSec);
+    const writeRate = formatSystemRate(data.writeBytesPerSec);
+    const cap = data.totalBytes ? (formatSystemBytes(data.usedBytes) + ' / ' + formatSystemBytes(data.totalBytes)) : (data.mountPoint || '本地存储');
+    const usedStr = Number.isFinite(data.usedBytes) ? formatSystemBytes(data.usedBytes) : '--';
+    const totalStr = Number.isFinite(data.totalBytes) ? formatSystemBytes(data.totalBytes) : '--';
+    const freeBytes = Number.isFinite(data.availableBytes)
+      ? data.availableBytes
+      : (Number.isFinite(data.totalBytes) && Number.isFinite(data.usedBytes) ? Math.max(0, data.totalBytes - data.usedBytes) : null);
+    const freeStr = Number.isFinite(freeBytes) ? formatSystemBytes(freeBytes) : '--';
+    return {
+      icon: 'hard-drive',
+      badge: data.type || '高速存储',
+      subtitle: [data.name || data.device || resource.label, data.mountPoint].filter(Boolean).join(' · '),
+      specs: [
+        ['读取速率', readRate],
+        ['写入速率', writeRate],
+        ['存储空间', cap],
+      ],
+      ringSpecs: [
+        ['已用', usedStr],
+        ['总量', totalStr],
+        ['剩余', freeStr],
+        ['状态', statusLabel, true],
+      ],
+    };
+  }
+  if (resource.type === 'gpu') {
+    const temp = Number.isFinite(data.temperatureC) ? (Math.round(data.temperatureC) + ' °C') : '正常';
+    const vram = (Number.isFinite(data.memoryUsedMib) && Number.isFinite(data.memoryTotalMib))
+      ? (formatSystemMib(data.memoryUsedMib) + ' / ' + formatSystemMib(data.memoryTotalMib))
+      : '独立显存';
+    const dec = Number.isFinite(data.decoderUsagePercent) ? formatSystemPercent(data.decoderUsagePercent) : '0%';
+    const usedVram = Number.isFinite(data.memoryUsedMib) ? formatSystemMib(data.memoryUsedMib) : `${pct.toFixed(0)}%`;
+    const totalVram = Number.isFinite(data.memoryTotalMib) ? formatSystemMib(data.memoryTotalMib) : '8.0 GB';
+    const freeVram = (Number.isFinite(data.memoryTotalMib) && Number.isFinite(data.memoryUsedMib))
+      ? formatSystemMib(Math.max(0, data.memoryTotalMib - data.memoryUsedMib))
+      : `${Math.max(0, 100 - pct).toFixed(0)}%`;
+    return {
+      icon: 'zap',
+      badge: '图形核心',
+      subtitle: data.name || 'NVIDIA 硬件加速卡',
+      specs: [
+        ['核心温度', temp],
+        ['显存占用', vram],
+        ['解码引擎', dec],
+      ],
+      ringSpecs: [
+        ['已用显存', usedVram],
+        ['显存总量', totalVram],
+        ['剩余显存', freeVram],
+        ['状态', `${statusLabel} · ${temp}`, true],
+      ],
+    };
+  }
+  if (resource.type === 'gpu-encoder') {
+    const encUsed = available ? `${Math.round(pct)}%` : '--';
+    const encFree = available ? `${Math.max(0, 100 - Math.round(pct))}%` : '--';
+    return {
+      icon: 'film',
+      badge: 'NVENC 编码',
+      subtitle: data.name || 'NVIDIA 硬件编码引擎',
+      specs: [
+        ['编码负载', available ? formatSystemPercent(resource.value) : '--'],
+        ['硬件加速', 'NVENC H.264/HEVC'],
+        ['工作状态', available ? '并发推流就绪' : '待命'],
+      ],
+      ringSpecs: [
+        ['已用负载', encUsed],
+        ['加速引擎', 'NVENC H.264'],
+        ['剩余余量', encFree],
+        ['状态', statusLabel, true],
+      ],
+    };
+  }
+  return {
+    icon: 'activity',
+    badge: '硬件单元',
+    subtitle: resource.label,
+    specs: [['状态', formatSystemResourceSummary(resource)]],
+    ringSpecs: [
+      ['已用', `${Math.round(pct)}%`],
+      ['总量', '100%'],
+      ['剩余', `${Math.max(0, 100 - Math.round(pct))}%`],
+      ['状态', statusLabel, true],
+    ],
+  };
 }
 
 function dashboardResourceCard(resource) {
   const available = systemResourceAvailable(resource);
   const value = available && Number.isFinite(resource.value) ? Math.max(0, Math.min(100, resource.value)) : 0;
-  const summary = formatSystemResourceSummary(resource);
-  return `<article class="dashboard-resource-card ${available ? '' : 'is-unavailable'}" style="--resource-accent:${escapeHtml(resource.accent)}">
-    <div class="dashboard-gauge" style="--gauge-value:${value * 3.6}deg"><div><strong>${available ? escapeHtml(formatSystemPercent(resource.value, '采样中')) : '--'}</strong><span>${escapeHtml(resource.label)}</span></div></div>
-    <div class="dashboard-resource-copy"><strong>${escapeHtml(resource.label)}</strong><span>${escapeHtml(summary)}</span></div>
-  </article>`;
+  const pctText = available ? formatSystemPercent(resource.value, '0%') : '--';
+  const meta = dashboardResourceMeta(resource);
+  const stateTone = value >= 85 ? 'is-high' : value >= 65 ? 'is-warm' : 'is-healthy';
+  const specsHtml = meta.specs.map(([k, v]) => '<div class="hw-spec-cell"><span>' + escapeHtml(k) + '</span><strong>' + escapeHtml(v) + '</strong></div>').join('');
+
+  return '<article class="dashboard-resource-card ' + stateTone + ' ' + (available ? '' : 'is-unavailable') + '" data-resource-id="' + escapeHtml(resource.id) + '" style="--resource-accent:' + escapeHtml(resource.accent) + '">' +
+    '<header class="hw-card-top">' +
+      '<div class="hw-card-title-group">' +
+        '<span class="hw-card-icon"><i data-lucide="' + meta.icon + '" aria-hidden="true"></i></span>' +
+        '<div class="hw-card-title-text">' +
+          '<div class="hw-card-name-row">' +
+            '<strong>' + escapeHtml(resource.label) + '</strong>' +
+            '<span class="hw-card-badge">' + escapeHtml(meta.badge) + '</span>' +
+          '</div>' +
+          '<small class="hw-card-subtitle" title="' + escapeHtml(meta.subtitle) + '">' + escapeHtml(meta.subtitle) + '</small>' +
+        '</div>' +
+      '</div>' +
+      '<div class="hw-card-reading">' +
+        '<span class="dashboard-resource-pct">' + escapeHtml(pctText) + '</span>' +
+      '</div>' +
+    '</header>' +
+    '<div class="hw-card-visual">' +
+      '<div class="dashboard-resource-bar" aria-hidden="true"><i style="width:' + value.toFixed(1) + '%"></i></div>' +
+      '<div class="hw-sparkline-wrap">' +
+        '<canvas class="hw-sparkline-canvas" data-hw-sparkline="' + escapeHtml(resource.id) + '" width="360" height="52" aria-hidden="true"></canvas>' +
+      '</div>' +
+    '</div>' +
+    '<footer class="hw-card-specs">' + specsHtml + '</footer>' +
+  '</article>';
 }
 
-let dashboardResourcesSignature = '';
+let dashboardFontPreset = 'pingfang';
+function applyDashboardFontPreset() {
+  if (typeof document !== 'undefined') {
+    document.documentElement.setAttribute('data-font-preset', 'pingfang');
+    document.documentElement.removeAttribute('data-gz-ver');
+    const appEl = document.getElementById('consoleApp');
+    if (appEl) {
+      appEl.setAttribute('data-font-preset', 'pingfang');
+      appEl.removeAttribute('data-gz-ver');
+    }
+  }
+}
+try {
+  localStorage.removeItem('streamhub-font-preset');
+  localStorage.removeItem('streamhub-gz-version');
+} catch {}
+
+let dashboardHwViewMode = 'gauge';
+try {
+  const savedHwMode = sessionStorage.getItem('streamhub-hw-view-mode');
+  if (savedHwMode === 'gauge' || savedHwMode === 'card') dashboardHwViewMode = savedHwMode;
+} catch {}
+
+if (typeof document !== 'undefined' && !window.__hwViewSwitcherBound) {
+  window.__hwViewSwitcherBound = true;
+  document.addEventListener('click', (event) => {
+    const btn = event.target && event.target.closest ? event.target.closest('[data-hw-view]') : null;
+    if (!btn) return;
+    const mode = btn.getAttribute('data-hw-view');
+    if (mode !== 'gauge' && mode !== 'card') return;
+    dashboardHwViewMode = mode;
+    try { sessionStorage.setItem('streamhub-hw-view-mode', mode); } catch {}
+    renderDashboardResources();
+  });
+}
+
+function hwGaugePolar(cx, cy, r, angleDeg) {
+  const rad = (angleDeg * Math.PI) / 180;
+  return {
+    x: +(cx + r * Math.cos(rad)).toFixed(2),
+    y: +(cy + r * Math.sin(rad)).toFixed(2),
+  };
+}
+
+function hwGaugeArc(cx, cy, r, startAngle, endAngle) {
+  const clampedEnd = Math.max(startAngle + 0.5, Math.min(390, endAngle));
+  const start = hwGaugePolar(cx, cy, r, startAngle);
+  const end = hwGaugePolar(cx, cy, r, clampedEnd);
+  const largeArc = (clampedEnd - startAngle) > 180 ? 1 : 0;
+  return 'M ' + start.x + ' ' + start.y + ' A ' + r + ' ' + r + ' 0 ' + largeArc + ' 1 ' + end.x + ' ' + end.y;
+}
+
+function dashboardResourceGauge(resource) {
+  const available = systemResourceAvailable(resource);
+  const data = resource.data || {};
+  let rawPercent = resource.value;
+  if (resource.type === 'disk' && Number.isFinite(data.totalBytes) && data.totalBytes > 0 && Number.isFinite(data.usedBytes)) {
+    rawPercent = (data.usedBytes / data.totalBytes) * 100;
+  }
+  const value = available && Number.isFinite(rawPercent) ? Math.max(0, Math.min(100, rawPercent)) : 0;
+  const displayPct = (available && Number.isFinite(rawPercent) && rawPercent > 0.05 && rawPercent < 1) ? 1 : rawPercent;
+  const pctText = available && Number.isFinite(displayPct) ? `${Math.round(displayPct)}%` : '--';
+  const meta = dashboardResourceMeta({ ...resource, value });
+  const stateTone = value >= 85 ? 'is-high' : value >= 65 ? 'is-warm' : 'is-healthy';
+
+  // Cloud Cluster Monitor Donut Palette (matching user reference image: cyan CPU, indigo/purple Memory, teal Disk, emerald GPU)
+  const paletteMap = {
+    cpu: { color: '#29b6f6', start: '#4fc3f7', end: '#0288d1' },
+    memory: { color: '#7c69ef', start: '#9b8bf4', end: '#5b47e0' },
+    disk: { color: '#14b8a6', start: '#2dd4bf', end: '#0d9488' },
+    gpu: { color: '#10b981', start: '#34d399', end: '#059669' },
+    'gpu-encoder': { color: '#3b82f6', start: '#60a5fa', end: '#2563eb' },
+  };
+  const pal = paletteMap[resource.type] || { color: resource.accent || '#29b6f6', start: '#4fc3f7', end: '#0288d1' };
+  const gaugeColor = value >= 85 ? '#ef4444' : value >= 65 ? '#f59e0b' : pal.color;
+  const gradStart = value >= 85 ? '#f87171' : value >= 65 ? '#fbbf24' : pal.start;
+  const gradEnd = value >= 85 ? '#dc2626' : value >= 65 ? '#d97706' : pal.end;
+  const safeId = String(resource.id || 'hw').replace(/[^a-zA-Z0-9_-]/g, '_');
+
+  // Donut Ring Geometry (center 80,80, radius 58, thick smooth ring like reference image)
+  const cx = 80;
+  const cy = 80;
+  const r = 58;
+  const circumference = +(2 * Math.PI * r).toFixed(2);
+  const visualRatio = available ? (value <= 0 ? 0.035 : Math.min(1, Math.max(0.045, value / 100))) : 0;
+  const dashLen = +(circumference * visualRatio).toFixed(2);
+
+  const centerSubLabel = resource.type === 'disk' ? '空间占比' : resource.type === 'gpu-encoder' ? '编码负载' : '使用率';
+
+  const specsList = meta.ringSpecs || meta.specs || [];
+  const renderWingItem = ([k, v, isStatus]) => (
+    '<div class="grafana-wing-item">' +
+      '<span>' + escapeHtml(k) + '</span>' +
+      '<strong class="' + (isStatus ? ('is-status ' + stateTone) : '') + '" title="' + escapeHtml(v) + '">' + escapeHtml(v) + '</strong>' +
+    '</div>'
+  );
+  const leftWingHtml = specsList.slice(0, 2).map(renderWingItem).join('');
+  const rightWingHtml = specsList.slice(2, 4).map(renderWingItem).join('');
+
+  return '<article class="grafana-gauge-card is-ring-gauge is-flanked-ring ' + stateTone + ' ' + (available ? '' : 'is-unavailable') + '" data-resource-id="' + escapeHtml(resource.id) + '" style="--resource-accent:' + escapeHtml(pal.color) + ';--gauge-color:' + escapeHtml(gaugeColor) + '">' +
+    '<header class="grafana-card-head">' +
+      '<div class="grafana-head-title">' +
+        '<span class="grafana-head-bar"></span>' +
+        '<div class="grafana-head-text">' +
+          '<div class="grafana-head-row">' +
+            '<strong>' + escapeHtml(resource.label) + '</strong>' +
+            '<small title="' + escapeHtml(meta.subtitle) + '">' + escapeHtml(meta.subtitle) + '</small>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</header>' +
+    '<div class="grafana-flank-body">' +
+      '<div class="grafana-spec-wing is-left">' + leftWingHtml + '</div>' +
+      '<div class="grafana-dial-stage">' +
+        '<svg class="grafana-gauge-svg is-ring-svg" viewBox="0 0 160 160" aria-hidden="true">' +
+          '<defs>' +
+            '<linearGradient id="gfGrad-' + safeId + '" x1="0%" y1="0%" x2="100%" y2="100%">' +
+              '<stop offset="0%" stop-color="' + escapeHtml(gradStart) + '" />' +
+              '<stop offset="100%" stop-color="' + escapeHtml(gradEnd) + '" />' +
+            '</linearGradient>' +
+          '</defs>' +
+          '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" class="grafana-ring-track" />' +
+          '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" class="grafana-ring-arc" stroke="url(#gfGrad-' + safeId + ')" stroke-dasharray="' + dashLen + ' ' + circumference + '" transform="rotate(-90 ' + cx + ' ' + cy + ')" />' +
+          '<text x="' + cx + '" y="71" class="grafana-value-text" fill="' + escapeHtml(gaugeColor) + '">' + escapeHtml(pctText) + '</text>' +
+          '<text x="' + cx + '" y="93" class="grafana-badge-text">' + escapeHtml(resource.label) + '</text>' +
+          '<text x="' + cx + '" y="111" class="grafana-sub-text">' + escapeHtml(centerSubLabel) + '</text>' +
+        '</svg>' +
+      '</div>' +
+      '<div class="grafana-spec-wing is-right">' + rightWingHtml + '</div>' +
+    '</div>' +
+  '</article>';
+}
 
 function renderDashboardResources() {
   const snapshot = systemStatusState.snapshot || {};
   const resources = systemResources(snapshot).filter(resource => ['cpu', 'memory', 'disk', 'gpu', 'gpu-encoder'].includes(resource.type));
   const preferred = resources.filter(resource => !['gpu', 'gpu-encoder'].includes(resource.type) || systemResourceAvailable(resource));
   const visible = preferred.slice(0, 6);
-  const signature = JSON.stringify(visible.map(resource => ({
-    type: resource.type,
-    value: resource.value,
-    accent: resource.accent,
-    label: resource.label,
-    available: systemResourceAvailable(resource),
-    summary: formatSystemResourceSummary(resource),
-  })));
-  if (signature !== dashboardResourcesSignature) {
-    dashboardResourcesSignature = signature;
-    $('#dashboardResources').innerHTML = visible.map(dashboardResourceCard).join('') || '<p class="dashboard-empty">正在读取系统资源...</p>';
+
+  applyDashboardFontPreset(dashboardFontPreset);
+  $$('#dashboardHwViewSwitcher [data-hw-view]').forEach(btn => {
+    const active = btn.getAttribute('data-hw-view') === dashboardHwViewMode;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+
+  const container = $('#dashboardResources');
+  if (container) {
+    container.classList.toggle('is-gauge-mode', dashboardHwViewMode === 'gauge');
+    container.classList.toggle('is-card-mode', dashboardHwViewMode === 'card');
+    const structureSignature = dashboardHwViewMode + '|' + visible.map(resource => {
+      const available = systemResourceAvailable(resource);
+      const data = resource.data || {};
+      const rawPercent = resource.type === 'disk' && Number.isFinite(data.totalBytes) && data.totalBytes > 0 ? (data.usedBytes / data.totalBytes) * 100 : resource.value;
+      const rounded = available && Number.isFinite(rawPercent) ? Math.round(Math.max(0, Math.min(100, rawPercent)) * 10) / 10 : -1;
+      const memMb = resource.type === 'memory' && Number.isFinite(data.usedBytes) ? Math.round(data.usedBytes / (1024 * 1024)) : '';
+      return resource.id + ':' + (available ? 1 : 0) + ':' + rounded + ':' + memMb;
+    }).join('|');
+    if (structureSignature !== renderDashboardResources.lastSignature) {
+      renderDashboardResources.lastSignature = structureSignature;
+      const renderer = dashboardHwViewMode === 'card' ? dashboardResourceCard : dashboardResourceGauge;
+      container.innerHTML = visible.map(renderer).join('') || '<p class="dashboard-empty">正在读取系统资源...</p>';
+      refreshIcons();
+    }
+    visible.forEach(resource => {
+      const canvas = container.querySelector('[data-hw-sparkline="' + CSS.escape(resource.id) + '"]');
+      if (canvas) {
+        const history = (systemStatusState.histories && systemStatusState.histories[resource.id]) || [];
+        const baseVal = Number.isFinite(resource.value) ? Number(resource.value) : 0;
+        const pts = history.length >= 2 ? history : [
+          { time: Date.now() - 60000, value: Math.max(0, baseVal - 1.2) },
+          { time: Date.now() - 30000, value: Math.min(100, baseVal + 0.8) },
+          { time: Date.now(), value: baseVal },
+        ];
+        drawSystemChart(canvas, pts, resource.accent || '#1b6c80', 100);
+      }
+    });
   }
   renderDashboardNetwork(snapshot);
   renderTopbarTelemetry();
@@ -3791,7 +4658,7 @@ function renderTopbarTelemetry() {
 function drawDashboardNetworkChart(canvas, history) {
   if (!canvas) return;
   const { ctx, w, h } = prepareChartCanvas(canvas);
-  const left = 82; const top = 30; const right = 22; const bottom = 48;
+  const left = 64; const top = 30; const right = 22; const bottom = 48;
   const width = Math.max(1, w - left - right); const height = Math.max(1, h - top - bottom);
   const now = Date.now();
   const start = now - DASHBOARD_NETWORK_WINDOW_MS;
@@ -3800,13 +4667,12 @@ function drawDashboardNetworkChart(canvas, history) {
   const max = Math.max(1024, ...values) * 1.15;
   ctx.clearRect(0, 0, w, h); ctx.fillStyle = themeColor('--ui-chart-surface', '#fff'); ctx.fillRect(0, 0, w, h);
   ctx.strokeStyle = themeColor('--ui-chart-grid', '#e1eaee'); ctx.lineWidth = 1;
-  ctx.font = '11px Inter, system-ui, sans-serif';
-  const axisUnit = max * 8 >= 1_000_000_000 ? 'Gbps' : max * 8 >= 1_000_000 ? 'Mbps' : 'Kbps';
+  ctx.font = '11px "PingFang SC", "Segoe UI Variable Text", "Noto Sans SC", sans-serif';
   for (let i = 0; i <= 4; i += 1) {
     const ratio = i / 4; const y = top + height * ratio; const rate = max * (1 - ratio);
     ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(left + width, y); ctx.stroke();
     ctx.fillStyle = themeColor('--ui-chart-label', '#687982'); ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    ctx.fillText(formatSystemNetworkRate(rate, '0 bps', axisUnit), left - 8, y);
+    ctx.fillText(formatSystemNetworkRate(rate, '0 bps'), left - 8, y);
   }
   const draw = (key, color) => {
     const points = pointsInWindow.map(point => ({ x: left + ((point.time - start) / DASHBOARD_NETWORK_WINDOW_MS) * width, y: top + height - (Number(point[key]) || 0) / max * height })).filter(point => Number.isFinite(point.y));
@@ -3816,10 +4682,9 @@ function drawDashboardNetworkChart(canvas, history) {
   };
   draw('receive', '#1b9b72'); draw('send', '#2388ff');
   const formatAxisTime = time => new Date(time).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  ctx.font = '11px Inter, system-ui, sans-serif'; ctx.fillStyle = themeColor('--ui-chart-label', '#687982'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-  const axisStepMs = DASHBOARD_NETWORK_WINDOW_MS / 5;
+  ctx.font = '11px "PingFang SC", "Segoe UI Variable Text", "Noto Sans SC", sans-serif'; ctx.fillStyle = themeColor('--ui-chart-label', '#687982'); ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   for (let i = 0; i <= 5; i += 1) {
-    const time = start + i * axisStepMs; const x = left + i / 5 * width;
+    const time = start + i * 60_000; const x = left + i / 5 * width;
     ctx.beginPath(); ctx.strokeStyle = themeColor('--ui-chart-grid', '#e1eaee'); ctx.moveTo(x, top + height); ctx.lineTo(x, top + height + 4); ctx.stroke();
     ctx.fillText(formatAxisTime(time), x, top + height + 9);
   }
@@ -3854,13 +4719,13 @@ function renderDashboardNetwork(snapshot = {}) {
   if (device && Number.isFinite(device.receiveBytesPerSec) && Number.isFinite(device.sendBytesPerSec)) {
     const previous = dashboardNetworkHistory.at(-1);
     if (!previous || previous.time !== now) dashboardNetworkHistory.push({ time: now, receive: device.receiveBytesPerSec, send: device.sendBytesPerSec });
-    dashboardNetworkHistory = dashboardNetworkHistory.filter(point => point.time >= now - DASHBOARD_NETWORK_WINDOW_MS).slice(-Math.ceil(DASHBOARD_NETWORK_WINDOW_MS / 1000));
+    dashboardNetworkHistory = dashboardNetworkHistory.filter(point => point.time >= now - DASHBOARD_NETWORK_WINDOW_MS).slice(-360);
   }
   const receive = device ? formatSystemNetworkRate(device.receiveBytesPerSec, '--') : '--';
   const send = device ? formatSystemNetworkRate(device.sendBytesPerSec, '--') : '--';
   $('#dashboardNetworkReceive').textContent = receive;
   $('#dashboardNetworkSend').textContent = send;
-  $('#dashboardNetworkInterface').textContent = device ? `${device.name || '网卡'} · 实际吞吐` : '等待网卡采样';
+  $('#dashboardNetworkInterface').textContent = device ? `${device.name || '网卡'}` : '等待网卡采样';
   drawDashboardNetworkChart($('#dashboardNetworkChart'), dashboardNetworkHistory);
 }
 
@@ -4005,6 +4870,27 @@ function handleRendererAction(button) {
   if (action === 'create-destination') return openNewDestinationForm();
   if (action === 'toggle-destination') return toggleDestination(id, enabled === 'true');
   if (action === 'delete-item') return deleteItem(collection, id);
+  if (action === 'jump-view') {
+    const targetView = button.dataset.view;
+    if (targetView) show(targetView);
+    return;
+  }
+  if (action === 'jump-scene') {
+    show('scenes');
+    switchStudioTab('scenes');
+    if (id) selectStudioScene(id);
+    return;
+  }
+  if (action === 'preview-scene-clip') {
+    activeSceneStageClipIndex = Number(button.dataset.index) || 0;
+    renderScenePlaylist();
+    return;
+  }
+  if (action === 'open-scene-media-picker') {
+    const openBtn = $('#openMediaPickerBtn');
+    if (openBtn) openBtn.click();
+    return;
+  }
   if (action === 'select-scene') return selectStudioScene(id);
   if (action === 'delete-scene') return deleteScene(id);
   if (action === 'remove-scene-media') {
@@ -4081,44 +4967,65 @@ function removeSelectedDestination(id) {
 function renderRooms() {
   renderPipelineInputReferences();
   const rooms = state.rooms || [];
+  const pipelines = state.pipelines || [];
   replaceReferenceOptions($('#pipelineRoom'), rooms, Boolean(editingPipelineId));
   const liveCount = rooms.filter(room => room.enabled !== false && room.status === 'live').length;
   if ($('#roomBoardSummary')) $('#roomBoardSummary').textContent = `${rooms.length} 个直播间 · ${liveCount} 路有信号`;
-  $('#roomCards').innerHTML = rooms.map(room => {
+  $('#roomCards').innerHTML = rooms.map((room, idx) => {
     const info = roomPublishInfo(room);
     const status = room.enabled === false ? 'disabled' : (room.status || 'idle');
-    const statusLabel = status === 'live' ? '信号接入中' : status === 'disabled' ? '已停用' : '等待信号';
+    const statusLabel = status === 'live' ? '信号接入中' : status === 'disabled' ? '已停用' : '等待推流信号';
+    const boundPipelines = pipelines.filter(p => p.input && p.input.type === 'room' && p.input.roomId === room.id);
     return `<article class="entity-control-card input-channel-card ${escapeHtml(status)}">
-      <div class="entity-card-visual">
+      <header class="entity-card-topbar">
+        <div class="entity-card-badges">
+          <span class="entity-slot-code">RM-0${idx + 1}</span>
+          <span class="entity-proto-tag">RTMP INGRESS · 1935</span>
+        </div>
         <span class="entity-card-status"><i aria-hidden="true"></i>${statusLabel}</span>
-        <div class="entity-card-symbol"><i data-lucide="radio-receiver" aria-hidden="true"></i><strong>LOCAL ROOM</strong><small>固定 RTMP 接入</small></div>
-        <span class="entity-card-technical">${escapeHtml(room.streamName)} · TCP 1935</span>
-      </div>
+      </header>
       <div class="entity-card-body">
         <div class="entity-card-title">
-        <div>
-          <h3>${escapeHtml(room.name)}</h3>
-            <p>直播间标识 <code>${escapeHtml(room.streamName)}</code></p>
+          <div>
+            <h3>${escapeHtml(room.name)}</h3>
+            <p>流标识 <code>${escapeHtml(room.streamName)}</code> · ${boundPipelines.length ? `关联 ${boundPipelines.length} 个分发任务` : '未绑定分发任务'}</p>
+          </div>
         </div>
-      </div>
         <div class="entity-copy-list">
-          <div><span>接入服务器</span><code title="${escapeHtml(info.publishServer)}">${escapeHtml(info.publishServer)}</code><button class="icon-button" data-action="copy-text" data-value="${escapeHtml(info.publishServer)}" title="复制接入服务器" aria-label="复制接入服务器"><i data-lucide="copy" aria-hidden="true"></i></button></div>
-          <div><span>安全密钥</span><code title="${escapeHtml(info.streamKey)}">${escapeHtml(info.streamKey)}</code><button class="icon-button" data-action="copy-text" data-value="${escapeHtml(info.streamKey)}" title="复制安全密钥" aria-label="复制安全密钥"><i data-lucide="copy" aria-hidden="true"></i></button></div>
-          <div><span>完整推流地址</span><code title="${escapeHtml(info.publishUrl)}">${escapeHtml(info.publishUrl)}</code><button class="icon-button" data-action="copy-text" data-value="${escapeHtml(info.publishUrl)}" title="复制完整推流地址" aria-label="复制完整推流地址"><i data-lucide="copy" aria-hidden="true"></i></button></div>
+          <div><span>推流服务器</span><code title="${escapeHtml(info.publishServer)}">${escapeHtml(info.publishServer)}</code><button class="icon-button" data-action="copy-text" data-value="${escapeHtml(info.publishServer)}" title="复制推流服务器" aria-label="复制推流服务器"><i data-lucide="copy" aria-hidden="true"></i></button></div>
+          <div><span>串流密钥</span><code title="${escapeHtml(info.streamKey)}">${escapeHtml(info.streamKey)}</code><button class="icon-button" data-action="copy-text" data-value="${escapeHtml(info.streamKey)}" title="复制串流密钥" aria-label="复制串流密钥"><i data-lucide="copy" aria-hidden="true"></i></button></div>
+          <div><span>完整接入 URL</span><code title="${escapeHtml(info.publishUrl)}">${escapeHtml(info.publishUrl)}</code><button class="icon-button" data-action="copy-text" data-value="${escapeHtml(info.publishUrl)}" title="复制完整推流地址" aria-label="复制完整推流地址"><i data-lucide="copy" aria-hidden="true"></i></button></div>
         </div>
       </div>
       <footer class="entity-card-actions">
-        <span>${status === 'live' ? '上游设备已建立连接' : status === 'disabled' ? '直播间已停止接收信号' : '等待上游设备推流'}</span>
-        <div>
-          <button class="icon-button" data-action="edit-room" data-id="${escapeHtml(room.id)}" title="修改本地直播间" aria-label="修改 ${escapeHtml(room.name)}"><i data-lucide="pencil" aria-hidden="true"></i></button>
-          <button class="icon-button" data-action="toggle-room" data-id="${escapeHtml(room.id)}" data-enabled="${room.enabled === false}" title="${room.enabled === false ? '启用本地直播间' : '停用本地直播间'}" aria-label="${room.enabled === false ? '启用' : '停用'} ${escapeHtml(room.name)}"><i data-lucide="power" aria-hidden="true"></i></button>
-          <button class="danger icon-button" data-action="delete-item" data-collection="rooms" data-id="${escapeHtml(room.id)}" title="删除本地直播间" aria-label="删除 ${escapeHtml(room.name)}"><i data-lucide="trash-2" aria-hidden="true"></i></button>
+        <span>${room.enabled === false ? '直播间已停用，拒绝上游连接' : 'OBS / 编码器可直接推流接入'}</span>
+        <div class="entity-action-btns">
+          <button type="button" class="entity-text-btn" data-action="edit-room" data-id="${escapeHtml(room.id)}"><i data-lucide="pencil" aria-hidden="true"></i>编辑</button>
+          <button type="button" class="entity-text-btn" data-action="toggle-room" data-id="${escapeHtml(room.id)}" data-enabled="${room.enabled === false}"><i data-lucide="power" aria-hidden="true"></i>${room.enabled === false ? '启用' : '停用'}</button>
+          <button type="button" class="danger icon-button" data-action="delete-item" data-collection="rooms" data-id="${escapeHtml(room.id)}" title="删除本地直播间"><i data-lucide="trash-2" aria-hidden="true"></i></button>
         </div>
       </footer>
     </article>`;
-  }).join('') || '<div class="entity-empty"><i data-lucide="radio-receiver" aria-hidden="true"></i><h3>还没有本地直播间</h3><p>创建直播间后即可获得固定 RTMP 接入地址和密钥。</p><button class="primary" type="button" data-action="create-room"><i data-lucide="plus" aria-hidden="true"></i>新建直播间</button></div>';
+  }).join('') || '<div class="entity-empty"><i data-lucide="radio-receiver" aria-hidden="true"></i><h3>还没有本地直播间</h3><p>创建一个本地 RTMP 直播间以接收上游推流。</p><button class="primary" type="button" data-action="create-room"><i data-lucide="plus" aria-hidden="true"></i>新建直播间</button></div>';
   bindRendererActions($('#roomCards'));
   refreshIcons();
+}
+
+function optionList(items, selected = []) {
+  return (items || []).map(item => `<option value="${escapeHtml(item.id)}" ${selected.includes(item.id) ? 'selected' : ''}>${escapeHtml(item.name)} (${escapeHtml(item.id)})</option>`).join('');
+}
+
+function replaceReferenceOptions(select, items, preserveMissing = false) {
+  if (!select) return;
+  const currentValue = String(select.value || '');
+  const exists = (items || []).some(item => String(item.id) === currentValue);
+  let markup = optionList(items, exists ? [currentValue] : []);
+  if (currentValue && !exists && preserveMissing) {
+    markup += `<option value="${escapeHtml(currentValue)}" selected>${escapeHtml(currentValue)}（原引用已不存在）</option>`;
+  }
+  select.innerHTML = markup;
+  if (currentValue && (exists || preserveMissing)) select.value = currentValue;
+  else if (currentValue) select.value = '';
 }
 
 function renderPipelines() {
@@ -4201,7 +5108,7 @@ function pipelineMatchesCardFilters(pipeline, status, destinations) {
   return haystack.includes(query);
 }
 
-let pipelineTaskSummarySignature = '';
+let pipelineTaskSummarySignature = null;
 
 function renderPipelineTaskSummary(pipelines = []) {
   const counts = pipelines.reduce((result, pipeline) => {
@@ -4211,68 +5118,81 @@ function renderPipelineTaskSummary(pipelines = []) {
     if (pipelineStatusBucket(status) === 'error') result.errors += 1;
     return result;
   }, { total: 0, active: 0, errors: 0 });
+  const summary = $('#pipelineTaskSummary');
+  if (!summary) return;
   const signature = `${counts.total}|${counts.active}|${counts.errors}`;
   if (signature === pipelineTaskSummarySignature) return;
   pipelineTaskSummarySignature = signature;
-  const summary = $('#pipelineTaskSummary');
-  if (!summary) return;
   summary.innerHTML = `
     <span><i data-lucide="layout-grid" aria-hidden="true"></i><strong>${counts.total}</strong> 个任务</span>
     <span class="is-running"><i data-lucide="radio" aria-hidden="true"></i><strong>${counts.active}</strong> 路运行</span>
     <span class="${counts.errors ? 'is-error' : ''}"><i data-lucide="triangle-alert" aria-hidden="true"></i><strong>${counts.errors}</strong> 个异常</span>`;
-  refreshIcons();
 }
 
 function updatePipelineCardRuntime(pipelines = []) {
   for (const pipeline of pipelines) {
     const summary = pipelineMonitorSummary(pipeline);
-    const bitrate = document.querySelector(`[data-runtime-bitrate="${CSS.escape(pipeline.id)}"]`);
-    const fps = document.querySelector(`[data-runtime-fps="${CSS.escape(pipeline.id)}"]`);
-    if (bitrate) bitrate.textContent = summary.bitrate;
-    if (fps) fps.textContent = summary.fps;
+    const esc = CSS.escape(pipeline.id);
+    document.querySelectorAll(`[data-runtime-bitrate="${esc}"]`).forEach(el => { el.textContent = summary.bitrate; });
+    document.querySelectorAll(`[data-runtime-fps="${esc}"]`).forEach(el => { el.textContent = summary.fps; });
     const message = pipelineRuntimeMessage(pipeline);
-    const alert = document.querySelector(`.pipeline-task-card[data-pipeline-id="${CSS.escape(pipeline.id)}"] .pipeline-card-alert`);
-    if (alert && message) alert.textContent = message;
+    document.querySelectorAll(`[data-pipeline-id="${esc}"] .pipeline-card-alert`).forEach(alert => {
+      if (message) alert.textContent = message;
+    });
   }
 }
 
 function pipelineCardMonitorElements(pipelineId) {
   const escaped = CSS.escape(String(pipelineId || ''));
+  const frames = Array.from(document.querySelectorAll(`[data-monitor-pipeline-id="${escaped}"]`));
+  const images = Array.from(document.querySelectorAll(`[data-monitor-image="${escaped}"]`));
+  const placeholders = Array.from(document.querySelectorAll(`[data-monitor-placeholder="${escaped}"]`));
+  const statuses = Array.from(document.querySelectorAll(`[data-monitor-status="${escaped}"]`));
+  const metas = Array.from(document.querySelectorAll(`[data-monitor-meta="${escaped}"]`));
   return {
-    frame: document.querySelector(`[data-monitor-pipeline-id="${escaped}"]`),
-    image: document.querySelector(`[data-monitor-image="${escaped}"]`),
-    placeholder: document.querySelector(`[data-monitor-placeholder="${escaped}"]`),
-    status: document.querySelector(`[data-monitor-status="${escaped}"]`),
-    meta: document.querySelector(`[data-monitor-meta="${escaped}"]`),
+    frame: frames[0] || null,
+    image: images[0] || null,
+    placeholder: placeholders[0] || null,
+    status: statuses[0] || null,
+    meta: metas[0] || null,
+    frames,
+    images,
+    placeholders,
+    statuses,
+    metas,
   };
 }
 
 function pipelineCardMonitorMessage(preview = {}) {
-  if (preview.state === 'receiving') return '1 fps 实时监看';
-  if (preview.state === 'no-signal') return '暂无输入源';
-  if (preview.state === 'failed') return preview.message || '监看暂不可用';
+  if (preview.state === 'receiving') return '1 fps 实时画面监看';
+  if (preview.state === 'no-signal') return '暂无输入信号';
+  if (preview.state === 'failed') return preview.message || '信号监看暂不可用';
   return '正在连接输入源';
 }
 
 function renderPipelineCardMonitor(pipelineId, preview = {}) {
   const elements = pipelineCardMonitorElements(pipelineId);
-  if (!elements.frame) return;
+  if (!elements.frames.length) return;
   const receiving = preview.state === 'receiving';
-  elements.frame.classList.toggle('is-receiving', receiving);
-  elements.frame.classList.toggle('is-unavailable', ['failed', 'no-signal'].includes(preview.state));
-  if (elements.image) elements.image.hidden = !receiving;
-  if (elements.placeholder) elements.placeholder.hidden = receiving;
-  if (elements.status) elements.status.textContent = pipelineCardMonitorMessage(preview);
-  if (elements.meta) {
-    const details = [];
-    const width = Number(preview.width);
-    const height = Number(preview.height);
-    const bitrate = Number(preview.bitrateKbps);
-    if (width > 0 && height > 0) details.push(`输入 ${width}x${height}`);
-    details.push('1 fps 低负载监看');
-    if (bitrate > 0) details.push(`${preview.bitrateSource === 'input' ? '输入' : '预览'} ${compactBitrate(bitrate)}`);
-    elements.meta.textContent = details.join(' / ');
-  }
+  const unavail = ['failed', 'no-signal'].includes(preview.state);
+  const statusMsg = pipelineCardMonitorMessage(preview);
+  const details = [];
+  const width = Number(preview.width);
+  const height = Number(preview.height);
+  const bitrate = Number(preview.bitrateKbps);
+  if (width > 0 && height > 0) details.push(`输入 ${width}x${height}`);
+  details.push('1 fps 低负载监看');
+  if (bitrate > 0) details.push(`${preview.bitrateSource === 'input' ? '输入' : '预览'} ${compactBitrate(bitrate)}`);
+  const metaText = details.join(' / ');
+
+  elements.frames.forEach(f => {
+    f.classList.toggle('is-receiving', receiving);
+    f.classList.toggle('is-unavailable', unavail);
+  });
+  elements.images.forEach(img => { img.hidden = !receiving; });
+  elements.placeholders.forEach(ph => { ph.hidden = receiving; });
+  elements.statuses.forEach(st => { st.textContent = statusMsg; });
+  elements.metas.forEach(mt => { mt.textContent = metaText; });
 }
 
 function clearPipelineCardMonitorPoll(session) {
@@ -4327,9 +5247,8 @@ async function startPipelineCardMonitor(pipelineId) {
     session.id = preview.id;
     session.starting = false;
     const elements = pipelineCardMonitorElements(pipelineId);
-    if (elements.image) {
-      elements.image.src = `/api/previews/${encodeURIComponent(preview.id)}/stream?format=mjpeg&monitor=1`;
-    }
+    const streamUrl = `/api/previews/${encodeURIComponent(preview.id)}/stream?format=mjpeg&monitor=1`;
+    elements.images.forEach(img => { img.src = streamUrl; });
     renderPipelineCardMonitor(pipelineId, preview);
     pollPipelineCardMonitor(pipelineId, session);
   } catch (error) {
@@ -4357,10 +5276,10 @@ async function releasePipelineCardMonitor(pipelineId) {
   }
   clearPipelineCardMonitorPoll(session);
   const elements = pipelineCardMonitorElements(pipelineId);
-  if (elements.image) {
-    elements.image.removeAttribute('src');
-    elements.image.hidden = true;
-  }
+  elements.images.forEach(img => {
+    img.removeAttribute('src');
+    img.hidden = true;
+  });
   if (session.id) {
     await api(`/api/previews/${encodeURIComponent(session.id)}/stop`, { method: 'POST', body: '{}' }).catch(() => {});
   }
@@ -4381,7 +5300,8 @@ function pumpPipelineCardMonitors() {
 }
 
 function syncPipelineCardMonitors() {
-  const frames = $$('[data-monitor-pipeline-id]');
+  const activeViewFrames = $$('.view.active [data-monitor-pipeline-id]');
+  const frames = activeViewFrames.length ? activeViewFrames : $$('[data-monitor-pipeline-id]');
   const ids = new Set(frames.map(frame => frame.dataset.monitorPipelineId));
   for (const id of Array.from(pipelineCardMonitorState.sessions.keys())) {
     if (!ids.has(id)) releasePipelineCardMonitor(id);
@@ -4456,7 +5376,7 @@ function renderPipelineCards() {
     const liveSettings = p.settings && p.settings.live || {};
     const delayText = liveSettings.delayEnabled
       ? `直播延时：${Number(liveSettings.delaySeconds) || 20} 秒`
-      : '';
+      : '无直播延时';
     const program = state.programs && state.programs[p.id];
     const programDescriptor = describeProgram(program, p);
     const switchable = switchableIds.has(p.id);
@@ -4469,14 +5389,18 @@ function renderPipelineCards() {
     const monitorSummary = pipelineMonitorSummary(p);
     const active = pipelineStatusIsActive(status);
     const destinationTags = destinations.length
-      ? destinations.slice(0, 3).map(destination => `<span class="pipeline-destination-tag ${destination.enabled === false ? 'is-disabled' : ''}">${escapeHtml(destination.name)}<small>${escapeHtml((destination.protocol || 'rtmp').toUpperCase())}</small></span>`).join('')
+      ? destinations.slice(0, 3).map(destination => {
+          const tUrl = destinationTarget(destination);
+          return `<button type="button" class="pipeline-destination-tag ${destination.enabled === false ? 'is-disabled' : ''}" data-action="edit-destination" data-id="${escapeHtml(destination.id)}" title="点击配置输出目标：${escapeHtml(destination.name)} (${escapeHtml(tUrl || '')})">${escapeHtml(destination.name)}<small>${escapeHtml((destination.protocol || 'rtmp').toUpperCase())}</small></button>`;
+        }).join('')
       : '<span class="pipeline-destination-empty">未配置输出平台</span>';
     const destinationOverflow = destinations.length > 3
       ? `<button class="pipeline-destination-more" data-action="toggle-pipeline-destinations" data-id="${escapeHtml(p.id)}" type="button" title="展开全部输出平台" aria-label="展开全部 ${destinations.length} 个输出平台" aria-expanded="false"><i data-lucide="chevron-down" aria-hidden="true"></i></button>`
       : '';
     const primaryAction = active
-      ? `<button class="pipeline-primary-control is-stop" data-action="stop-pipeline" data-id="${escapeHtml(p.id)}" type="button"><i data-lucide="square" aria-hidden="true"></i><span>停止</span></button>`
-      : `<button class="pipeline-primary-control is-start" data-action="start-pipeline" data-id="${escapeHtml(p.id)}" type="button"><i data-lucide="play" aria-hidden="true"></i><span>启动</span></button>`;
+      ? `<button class="pipeline-primary-control is-stop" data-action="stop-pipeline" data-id="${escapeHtml(p.id)}" type="button" title="停止推流" aria-label="停止 ${escapeHtml(p.name)}"><i data-lucide="square" aria-hidden="true"></i><span>停止</span></button>`
+      : `<button class="pipeline-primary-control is-start" data-action="start-pipeline" data-id="${escapeHtml(p.id)}" type="button" title="启动推流" aria-label="启动 ${escapeHtml(p.name)}"><i data-lucide="play" aria-hidden="true"></i><span>启动</span></button>`;
+
     return `<article class="pipeline-task-card ${escapeHtml(status)}" data-pipeline-id="${escapeHtml(p.id)}">
       <div class="pipeline-card-preview" data-monitor-pipeline-id="${escapeHtml(p.id)}">
         <img class="pipeline-card-monitor-image" data-monitor-image="${escapeHtml(p.id)}" alt="" hidden>
@@ -4497,27 +5421,29 @@ function renderPipelineCards() {
           <span>${escapeHtml(processing)}</span>
         </div>
       </div>
+
       <div class="pipeline-card-body">
         <div class="pipeline-card-title-row">
-        <div>
-          <h3>${escapeHtml(p.name)}</h3>
+          <div>
+            <h3>${escapeHtml(p.name)}</h3>
             <p title="${escapeHtml(describePipelineInput(p))}">${escapeHtml(describePipelineInput(p))}</p>
-        </div>
+          </div>
           <button class="program-refresh-button icon-button" data-action="refresh-program" data-id="${escapeHtml(p.id)}" type="button" title="刷新当前播出内容" aria-label="刷新 ${escapeHtml(p.name)} 的当前播出内容"><i data-lucide="refresh-cw" aria-hidden="true"></i></button>
-      </div>
+        </div>
         ${statusMessage ? `<p class="pipeline-card-alert">${escapeHtml(statusMessage)}</p>` : ''}
         <div class="pipeline-card-tags" aria-label="任务配置摘要">
           <span>${escapeHtml(relayMode)}</span>
-          <span>${escapeHtml(delayText || '无直播延时')}</span>
+          <span>${escapeHtml(delayText)}</span>
           <span>${escapeHtml(processing)}</span>
-      </div>
+        </div>
         <div class="pipeline-card-destinations" aria-label="输出平台">${destinationTags}${destinationOverflow}</div>
         <div class="pipeline-card-program">
           <span>当前播出</span>
           <strong>${escapeHtml(programDescriptor.title)}</strong>
           <small title="${escapeHtml(programDescriptor.source)}">${escapeHtml(programDescriptor.source)}</small>
+        </div>
       </div>
-      </div>
+
       <footer class="pipeline-card-footer">
         <div class="pipeline-card-live-metrics" aria-label="实时输出指标">
           <span><strong data-runtime-bitrate="${escapeHtml(p.id)}">${escapeHtml(monitorSummary.bitrate)}</strong><small>实时总码率</small></span>
@@ -4533,12 +5459,11 @@ function renderPipelineCards() {
       </footer>
     </article>`;
   }).join('') || `<div class="pipeline-card-empty">
-      <i data-lucide="${pipelines.length ? 'search-x' : 'layout-grid'}" aria-hidden="true"></i>
-      <h3>${pipelines.length ? '没有符合条件的任务' : '还没有分发任务'}</h3>
-      <p>${pipelines.length ? '调整状态筛选或搜索关键词后重试。' : '创建第一个任务后，可以在卡片中直接启动、停止、预览和管理。'}</p>
-      ${pipelines.length ? '' : '<button class="primary" type="button" data-action="create-pipeline"><i data-lucide="plus" aria-hidden="true"></i>新建任务</button>'}
-      </div>
-    `;
+    <i data-lucide="radio-tower" aria-hidden="true"></i>
+    <h3>${pipelines.length ? '没有匹配筛选条件的任务' : '还没有分发任务'}</h3>
+    <p>${pipelines.length ? '调整状态筛选或清空搜索关键词后查看全部任务。' : '创建一条任务即可配置输入源、视频编码和多个输出目标。'}</p>
+    ${pipelines.length ? '' : '<button class="primary" type="button" data-action="create-pipeline"><i data-lucide="plus" aria-hidden="true"></i>新建任务</button>'}
+  </div>`;
   replaceContainerHtmlPreservingFocus($('#pipelineCards'), markup);
   bindRendererActions($('#pipelineCards'));
   refreshIcons();
@@ -4547,32 +5472,58 @@ function renderPipelineCards() {
 
 function renderDestinations() {
   const destinations = state.destinations || [];
+  const pipelines = state.pipelines || [];
   const enabledCount = destinations.filter(destination => destination.enabled !== false).length;
   if ($('#destinationBoardSummary')) $('#destinationBoardSummary').textContent = `${destinations.length} 个目标 · ${enabledCount} 个已启用`;
-  $('#destinationCards').innerHTML = destinations.map(d => {
+  $('#destinationCards').innerHTML = destinations.map((d, idx) => {
     const target = destinationTarget(d);
     const enabled = d.enabled !== false;
     const protocol = String(d.protocol || 'rtmp').toUpperCase();
-    return `<article class="entity-control-card output-target-card ${enabled ? 'enabled' : 'disabled'}">
-      <div class="entity-card-visual">
-        <span class="entity-card-status"><i aria-hidden="true"></i>${enabled ? '已启用' : '已停用'}</span>
-        <div class="entity-card-symbol"><i data-lucide="send" aria-hidden="true"></i><strong>${escapeHtml(protocol)} OUTPUT</strong><small>直播输出端点</small></div>
-        <span class="entity-card-technical">${escapeHtml(protocol)} · ${enabled ? 'READY' : 'DISABLED'}</span>
-      </div>
+    const urlParts = String(target || '').match(/^[a-z0-9]+:\/\/([^/]+)(?:\/([^/]+))?(?:\/(.+))?$/i);
+    const hostBadge = urlParts && urlParts[1] ? urlParts[1] : (d.server || 'LOCAL');
+    const streamBadge = urlParts && (urlParts[3] || urlParts[2]) ? [urlParts[2], urlParts[3]].filter(Boolean).join('/') : (d.streamKey || 'STREAM');
+    const boundPipelines = pipelines.filter(p => (p.destinationIds || []).includes(d.id));
+    const liveBound = boundPipelines.some(p => pipelineStatusIsActive(pipelineRuntimeStatus(p)));
+    const boundMarkup = boundPipelines.length
+      ? boundPipelines.map(p => {
+          const pActive = pipelineStatusIsActive(pipelineRuntimeStatus(p));
+          return `<button type="button" class="endpoint-bound-pill ${pActive ? 'is-live' : ''}" data-action="edit-pipeline" data-id="${escapeHtml(p.id)}" title="点击跳转到分发任务：${escapeHtml(p.name)}"><i></i>${escapeHtml(p.name)}</button>`;
+        }).join('')
+      : '<span class="endpoint-unbound">暂未绑定分发任务</span>';
+
+    return `<article class="entity-control-card output-target-card ${enabled ? 'enabled' : 'disabled'} ${liveBound ? 'is-streaming' : ''}">
+      <header class="entity-card-topbar">
+        <div class="entity-card-badges">
+          <span class="entity-slot-code">EP-0${idx + 1}</span>
+          <span class="entity-proto-tag">${escapeHtml(protocol)} ENDPOINT</span>
+        </div>
+        <span class="entity-card-status"><i aria-hidden="true"></i>${liveBound ? '推流输出中' : enabled ? '已启用 · 待命' : '已停用'}</span>
+      </header>
       <div class="entity-card-body">
         <div class="entity-card-title">
-        <div>
-          <h3>${escapeHtml(d.name)}</h3>
-            <p>输出协议 <code>${escapeHtml(protocol)}</code></p>
+          <div>
+            <h3>${escapeHtml(d.name)}</h3>
+            <p>协议 <code>${escapeHtml(protocol)}</code> · 主机 <code>${escapeHtml(hostBadge)}</code></p>
+          </div>
+        </div>
+        <div class="endpoint-spec-well">
+          <div class="endpoint-spec-row"><span>服务器主机</span><code>${escapeHtml(hostBadge)}</code></div>
+          <div class="endpoint-spec-row"><span>应用与流路径</span><code>${escapeHtml(streamBadge)}</code></div>
+          <div class="endpoint-spec-row"><span>关联分发任务</span><div class="endpoint-bound-list">${boundMarkup}</div></div>
+        </div>
+        <div class="entity-target-address">
+          <div class="entity-target-address-head"><span>完整推流地址</span></div>
+          <div class="entity-joined-url">
+            <code title="${escapeHtml(target || '')}">${escapeHtml(target || '未填写地址')}</code>
+            ${target ? `<button class="entity-url-copy-btn" type="button" data-action="copy-text" data-value="${escapeHtml(target)}" title="复制目标地址"><i data-lucide="copy" aria-hidden="true"></i>复制</button>` : ''}
+          </div>
         </div>
       </div>
-        <div class="entity-target-address"><span>目标地址</span><code title="${escapeHtml(target || '')}">${escapeHtml(target || '未填写地址')}</code></div>
-      </div>
       <footer class="entity-card-actions">
-        <span>${enabled ? '可加入分发任务' : '不会建立输出连接'}</span>
-        <div>
-          <button class="icon-button" data-action="edit-destination" data-id="${escapeHtml(d.id)}" title="修改输出目标" aria-label="修改 ${escapeHtml(d.name)}"><i data-lucide="pencil" aria-hidden="true"></i></button>
-          <button class="icon-button" data-action="toggle-destination" data-id="${escapeHtml(d.id)}" data-enabled="${d.enabled === false}" title="${enabled ? '停用输出目标' : '启用输出目标'}" aria-label="${enabled ? '停用' : '启用'} ${escapeHtml(d.name)}"><i data-lucide="power" aria-hidden="true"></i></button>
+        <span>${enabled ? '允许接入分发链路' : '已禁用，不建立远端连接'}</span>
+        <div class="entity-action-btns">
+          <button type="button" class="entity-text-btn" data-action="edit-destination" data-id="${escapeHtml(d.id)}"><i data-lucide="pencil" aria-hidden="true"></i>编辑配置</button>
+          <button type="button" class="entity-text-btn" data-action="toggle-destination" data-id="${escapeHtml(d.id)}" data-enabled="${d.enabled === false}"><i data-lucide="power" aria-hidden="true"></i>${enabled ? '停用' : '启用'}</button>
           <button class="danger icon-button" data-action="delete-item" data-collection="destinations" data-id="${escapeHtml(d.id)}" title="删除输出目标" aria-label="删除 ${escapeHtml(d.name)}"><i data-lucide="trash-2" aria-hidden="true"></i></button>
         </div>
       </footer>
@@ -4632,13 +5583,6 @@ function renderMonitor(monitor) {
 }
 
 function displayFpsValue(output, targetFps = 0) {
-  const effective = Number(output && output.effectiveFps);
-  if (Number.isFinite(effective) && effective > 0) {
-    let value = effective;
-    if (targetFps && Math.abs(value - Number(targetFps)) <= 0.1) value = Number(targetFps);
-    if (targetFps && !Number.isInteger(Number(targetFps))) return value.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
-    return value.toFixed(1);
-  }
   const current = Number(output && output.fps);
   const legacy = Number(output && output.recentMeasuredFps);
   const hasCurrent = Boolean(output) && output.fps != null && Number.isFinite(current) && current >= 0;
@@ -4682,7 +5626,7 @@ function drawBitrateAxisLabels(ctx, chart, scale) {
   ctx.fillStyle = themeColor('--ui-chart-label', '#5c6b7a');
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
-  ctx.font = '12px Inter, system-ui, sans-serif';
+  ctx.font = '12px "PingFang SC", "Segoe UI Variable Text", "Noto Sans SC", sans-serif';
   for (const value of scale.ticks) {
     const y = chart.top + chart.height - (value / scale.max) * chart.height;
     ctx.fillText(`${value} Kbps`, chart.left - 10, y);
@@ -4693,7 +5637,7 @@ function drawFpsAxisLabels(ctx, chart, scale) {
   ctx.fillStyle = themeColor('--ui-chart-label', '#5c6b7a');
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.font = '12px Inter, system-ui, sans-serif';
+  ctx.font = '12px "PingFang SC", "Segoe UI Variable Text", "Noto Sans SC", sans-serif';
   for (const value of scale.ticks) {
     const y = chart.top + chart.height - (value / scale.max) * chart.height;
     ctx.fillText(`${value} FPS`, chart.left + chart.width + 10, y);
@@ -4720,7 +5664,7 @@ function drawXAxisLabels(ctx, chart, timeWindow) {
   ctx.fillStyle = themeColor('--ui-chart-label', '#5c6b7a');
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  ctx.font = '12px Inter, system-ui, sans-serif';
+  ctx.font = '12px "PingFang SC", "Segoe UI Variable Text", "Noto Sans SC", sans-serif';
   for (let i = 0; i < tickCount; i += 1) {
     const ratio = tickCount === 1 ? 0 : i / (tickCount - 1);
     const x = chart.left + ratio * chart.width;
@@ -4745,7 +5689,7 @@ function pointFps(point) {
 
 function prepareChartCanvas(canvas) {
   const cssWidth = Math.max(320, Math.floor(canvas.getBoundingClientRect().width || canvas.width || 560));
-  const cssHeight = Math.max(200, Math.floor(Number(canvas.dataset.height) || 220));
+  const cssHeight = Math.max(160, Math.floor(Number(canvas.dataset.height) || 220));
   const ratio = window.devicePixelRatio || 1;
   if (canvas.width !== Math.floor(cssWidth * ratio) || canvas.height !== Math.floor(cssHeight * ratio)) {
     canvas.width = Math.floor(cssWidth * ratio);
@@ -4760,7 +5704,7 @@ function drawEmptyChart(ctx, chart, message) {
   ctx.fillStyle = themeColor('--ui-chart-label', '#5c6b7a');
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '13px Inter, system-ui, sans-serif';
+  ctx.font = '13px "PingFang SC", "Segoe UI Variable Text", "Noto Sans SC", sans-serif';
   ctx.fillText(message, chart.left + chart.width / 2, chart.top + chart.height / 2);
 }
 
@@ -4813,7 +5757,7 @@ function drawChartLegend(ctx, chart) {
     { label: 'FPS', color: '#19a974' },
   ];
   let x = chart.left;
-  ctx.font = '12px Inter, system-ui, sans-serif';
+  ctx.font = '12px "PingFang SC", "Segoe UI Variable Text", "Noto Sans SC", sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   for (const item of items) {
@@ -6026,15 +6970,9 @@ function renderCaptureDeviceSelect(select, devices, selected, emptyLabel, firstO
 }
 
 function renderDecklinkDeviceOptions(devices = []) {
-  const select = $('#decklinkDevice');
-  const form = $('#pipelineForm');
-  const current = form && form.elements.decklinkDevice ? form.elements.decklinkDevice.value : '';
-  renderCaptureDeviceSelect(
-    select,
-    (Array.isArray(devices) ? devices : []).map(name => ({ id: String(name), label: String(name) })),
-    current,
-    '未发现 DeckLink 设备',
-  );
+  const list = $('#decklinkDeviceOptions');
+  if (!list) return;
+  list.innerHTML = devices.map(name => `<option value="${escapeHtml(name)}"></option>`).join('');
 }
 
 const DECKLINK_COMMON_FORMATS = [
@@ -6263,25 +7201,55 @@ function settlePipelineAction(confirmed) {
 function confirmPipelineAction(pipeline, action) {
   const dialog = $('#pipelineActionDialog');
   const stopping = action === 'stop';
-  const destinationCount = pipelineEnabledDestinations(pipeline).length;
+  const enabledDestinations = pipelineEnabledDestinations(pipeline);
+  const destinationCount = enabledDestinations.length;
+
   if (pendingPipelineActionResolve) settlePipelineAction(false);
   dialog.dataset.action = stopping ? 'stop' : 'start';
-  $('#pipelineActionTitle').textContent = stopping ? '确认停止任务？' : '确认启动任务？';
+
+  $('#pipelineActionTitle').textContent = stopping ? '确认停止推流？' : '确认启动推流？';
   $('#pipelineActionDescription').textContent = stopping
-    ? '停止后当前输出目标会断流，本次运行将生成独立报告。'
-    : '启动后将调用 FFmpeg 并向已启用的目标推流。';
+    ? '停止后当前输出目标将立即中断直播信号，本次运行会自动归档日志。'
+    : '启动后将立即拉取输入源信号并向以下目标推流。';
   $('#pipelineActionPipelineName').textContent = pipeline.name || pipeline.id;
-  $('#pipelineActionDestinationCount').textContent = `${destinationCount} 个目标`;
+  const modeChip = $('#pipelineActionModeChip');
+  if (modeChip) {
+    const relayMode = (pipeline.mode || 'shared-relay') === 'shared-relay' ? '共享转推' : '独立输出';
+    modeChip.textContent = relayMode;
+    modeChip.hidden = false;
+  }
+  const inputSourceRow = $('#pipelineActionInputSource');
+  if (inputSourceRow) {
+    const inputMeta = pipelineInputTypeMeta(pipeline);
+    inputSourceRow.className = 'pipeline-action-row';
+    inputSourceRow.innerHTML = '<dt>输入信号</dt><dd><span class="action-dialog-proto">' + escapeHtml(inputMeta.label) + '</span><code>' + escapeHtml(describePipelineInput(pipeline)) + '</code></dd>';
+    inputSourceRow.hidden = false;
+  }
+  $('#pipelineActionDestinationCount').textContent = destinationCount + ' 路输出目标';
+
+  const destListEl = $('#pipelineActionDestinationList');
+  if (destListEl) {
+    destListEl.innerHTML = enabledDestinations.length
+      ? enabledDestinations.map(d => {
+          const proto = String(d.protocol || 'rtmp').toUpperCase();
+          return '<span class="action-dest-pill"><i aria-hidden="true"></i><span>' + escapeHtml(d.name) + '</span><small>' + escapeHtml(proto) + '</small></span>';
+        }).join('')
+      : '';
+  }
+
   const mark = $('#pipelineActionMark');
-  mark.innerHTML = `<i data-lucide="${stopping ? 'square' : 'play'}" aria-hidden="true"></i>`;
+  mark.innerHTML = '<i data-lucide="' + (stopping ? 'octagon-alert' : 'play') + '" aria-hidden="true"></i>';
   const confirmButton = $('#confirmPipelineActionBtn');
-  confirmButton.textContent = stopping ? '确认停止' : '确认启动';
   confirmButton.className = stopping ? 'danger' : 'primary';
+  confirmButton.textContent = stopping ? '确认停止' : '确认启动';
+  const cancelButton = $('#cancelPipelineActionBtn');
+  if (cancelButton) cancelButton.textContent = '取消';
   refreshIcons();
-  if (!dialog.open) dialog.showModal();
-  $('#cancelPipelineActionBtn').focus();
+
   return new Promise(resolve => {
     pendingPipelineActionResolve = resolve;
+    if (!dialog.open) dialog.showModal();
+    (stopping ? cancelButton : confirmButton).focus();
   });
 }
 
@@ -6644,7 +7612,6 @@ async function downloadSelectedLogReport() {
   if (!entry || !entry.pipelineId) return;
   const button = $('#downloadLogReportBtn');
   button.disabled = true;
-  showToast('正在生成 PDF 报告，请稍候…');
   try {
     const reportUrl = entry.reportRun
       ? new URL(`/api/reports/runs/${encodeURIComponent(entry.reportRun.id)}`, window.location.origin)

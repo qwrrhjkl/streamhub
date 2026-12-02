@@ -792,8 +792,8 @@ pre{background:#0f172a;border-radius:14px;color:#d7e3f4;max-height:560px;overflo
   .console-app .media-upload-actions{align-items:stretch;flex-direction:column;width:100%}
   .console-app .media-file-picker{width:100%}
 }
-.console-app .process-sort-control button{background:transparent;border:0;min-height:30px}
-.console-app .process-sort-control button.active{background:var(--ui-surface);box-shadow:0 1px 2px rgba(16,24,40,.12);color:var(--ui-signal-dark)}
+.console-app .process-sort-control button{border:0;min-height:30px}
+.console-app .process-sort-control button.active{background:var(--ui-surface);box-shadow:none;color:var(--ui-signal-dark)}
 .console-app .process-status-table-wrap{border-color:var(--ui-line);border-radius:6px}
 .console-app #deviceText,.console-app #logText{background:#101b22;border:1px solid #263a44;border-radius:6px;color:#dce8eb;font-size:12px;line-height:1.65;margin:14px 0 0;max-height:66vh;min-height:420px;overflow:auto;padding:16px;white-space:pre-wrap;word-break:break-word}
 .console-app .log-toolbar{grid-template-columns:minmax(0,1fr) 36px 36px}
@@ -1268,7 +1268,7 @@ pre{background:#0f172a;border-radius:14px;color:#d7e3f4;max-height:560px;overflo
 }
 .console-app .pipeline-search input{
   min-height:38px;
-  padding-left:36px;
+  padding-left:36px !important;
   width:100%;
 }
 .console-app .distribution-workspace{display:block;min-width:0}
@@ -1771,7 +1771,7 @@ pre{background:#0f172a;border-radius:14px;color:#d7e3f4;max-height:560px;overflo
   width:246px;
 }
 .console-app .sidebar{transition:transform .2s cubic-bezier(.22,1,.36,1)}
-.console-app .shell{transition:margin-left .22s cubic-bezier(.22,1,.36,1)}
+.console-app .shell{transition:none}
 .console-app .sidebar-toggle{
   align-items:center;
   background:#101d2e;
@@ -1785,7 +1785,7 @@ pre{background:#0f172a;border-radius:14px;color:#d7e3f4;max-height:560px;overflo
   place-items:center;
   position:fixed;
   top:18px;
-  transition:left .2s cubic-bezier(.22,1,.36,1),background-color .15s ease,color .15s ease;
+  transition:left .2s cubic-bezier(.22,1,.36,1),top .2s cubic-bezier(.22,1,.36,1),background-color .15s ease,color .15s ease;
   width:36px;
   z-index:14;
 }
@@ -1794,7 +1794,8 @@ pre{background:#0f172a;border-radius:14px;color:#d7e3f4;max-height:560px;overflo
 .console-app .sidebar-toggle-expand{display:none}
 .console-app.sidebar-collapsed .sidebar{pointer-events:none;transform:translateX(-100%)}
 .console-app.sidebar-collapsed .shell{margin-left:0}
-.console-app.sidebar-collapsed .sidebar-toggle{background:var(--ui-surface);border-color:var(--ui-line);bottom:18px;color:var(--ui-muted);left:12px;top:auto}
+.console-app.sidebar-collapsed .content{max-width:none}
+.console-app.sidebar-collapsed .sidebar-toggle{background:var(--ui-surface);border-color:var(--ui-line);color:var(--ui-muted);left:12px;top:52px}
 .console-app.sidebar-collapsed .sidebar-toggle:hover{background:var(--ui-signal-soft);border-color:color-mix(in srgb,var(--ui-signal) 28%,var(--ui-line));color:var(--ui-signal-dark)}
 .console-app.sidebar-collapsed .console-topbar{padding-left:26px}
 .console-app.sidebar-collapsed .sidebar-toggle-collapse{display:none}
@@ -2540,7 +2541,6 @@ pre{background:#0f172a;border-radius:14px;color:#d7e3f4;max-height:560px;overflo
   left:0;
   position:absolute;
   right:0;
-  transition:height 70ms linear;
   z-index:1;
 }
 #inputPreviewDialog .input-preview-audio-peak{
@@ -2550,7 +2550,6 @@ pre{background:#0f172a;border-radius:14px;color:#d7e3f4;max-height:560px;overflo
   left:0;
   position:absolute;
   right:0;
-  transition:bottom 70ms linear;
   z-index:4;
 }
 #inputPreviewDialog .input-preview-audio-meter-body output{
@@ -2617,3 +2616,6123 @@ pre{background:#0f172a;border-radius:14px;color:#d7e3f4;max-height:560px;overflo
   padding:8px 16px;
 }
 .console-app .ui-app-dialog-cancel:hover{background:var(--ui-line)}
+
+
+/* ==========================================================================
+   StreamHub v6 — TasteSkill Framed-Sheet × Broadcast Studio Console
+   - Outer canvas keeps anime wallpaper + 5-theme switcher
+   - Left sidebar & all functional workspaces are 100% pure Broadcast Studio UI
+   ========================================================================== */
+
+.console-app {
+  --sakura-accent: #1b6c80;
+  --sakura-accent-dark: #145363;
+  --sakura-accent-soft: rgba(27, 108, 128, 0.10);
+  --sakura-signal: #d97706;
+  --sakura-hero-bg: url('/assets/wallpapers/bg-hero.png');
+
+  --ground: #f4f6f8;
+  --surface: rgba(255, 255, 255, 0.94);
+  --surface-solid: #ffffff;
+  --raised: #f7f9fb;
+  --active: #ebEEF2;
+  --border: #e2e6ec;
+  --rule: #eef1f4;
+  --control: #cbd2d9;
+  --text: #131416;
+  --muted: #5a6065;
+  --faint: #687076;
+  --primary: #15181c;
+  --accent: #1b6c80;
+  --positive: #1e7b4f;
+  --negative: #c4242a;
+  --warning: #92400e;
+  --pill-positive-bg: #dcfae5;
+  --pill-positive-ink: #04250e;
+  --pill-negative-bg: #ffedea;
+  --pill-negative-ink: #831c1e;
+  --pill-warning-bg: #fffbeb;
+  --pill-warning-ink: #92400e;
+  --pill-neutral-bg: #ebedee;
+  --pill-neutral-ink: #353736;
+
+  --ui-canvas: var(--ground);
+  --ui-surface: var(--surface);
+  --ui-surface-2: var(--raised);
+  --ui-surface-3: #edf1f5;
+  --ui-line: var(--border);
+  --ui-line-soft: var(--rule);
+  --ui-ink: var(--text);
+  --ui-ink-2: #2c3137;
+  --ui-muted: var(--muted);
+  --ui-signal: #1b6c80;
+  --ui-signal-dark: #145363;
+  --ui-signal-soft: rgba(27, 108, 128, 0.11);
+  --ui-good: #1e7b4f;
+  --ui-good-soft: #dcfae5;
+  --ui-warn: #92400e;
+  --ui-warn-soft: #fffbeb;
+  --ui-danger: #c4242a;
+  --ui-danger-soft: #ffedea;
+  --ui-shadow-rest: none;
+  --ui-shadow-lift: 0 4px 16px rgba(15, 23, 42, 0.08);
+
+  font-family: var(--font-sans);
+  color: var(--text);
+  background-color: #eef2f6;
+  background-image:
+    linear-gradient(135deg, rgba(246, 248, 251, 0.68) 0%, rgba(240, 244, 249, 0.60) 50%, rgba(248, 246, 244, 0.66) 100%),
+    var(--sakura-hero-bg);
+  background-size: cover, cover;
+  background-position: center, center;
+  background-attachment: fixed;
+}
+
+.console-app[data-sakura-skin="fuji"] {
+  --sakura-hero-bg: url('/assets/wallpapers/bg-fuji.png');
+}
+.console-app[data-sakura-skin="sunset"] {
+  --sakura-hero-bg: url('/assets/wallpapers/bg-sunset.png');
+}
+.console-app[data-sakura-skin="sakura"] {
+  --sakura-hero-bg: url('/assets/wallpapers/card-5.png');
+}
+
+.console-app[data-theme="night"],
+.console-app[data-sakura-skin="night"] {
+  --sakura-hero-bg: url('/assets/wallpapers/bg-hero.png');
+  --ground: #0c0e12;
+  --surface: rgba(18, 21, 27, 0.93);
+  --surface-solid: #14171e;
+  --raised: #1a1e27;
+  --active: #232834;
+  --border: #262b36;
+  --rule: #1e232d;
+  --control: #384050;
+  --text: #f3f5f8;
+  --muted: #a3abb8;
+  --faint: #8791a0;
+  --primary: #f3f5f8;
+  --accent: #38bdf8;
+  --positive: #3fc07a;
+  --negative: #e5566f;
+  --warning: #f59e0b;
+  --pill-positive-bg: #142b1f;
+  --pill-positive-ink: #3fc07a;
+  --pill-negative-bg: #2e1820;
+  --pill-negative-ink: #f47285;
+  --pill-warning-bg: #2b2112;
+  --pill-warning-ink: #fbbf24;
+  --pill-neutral-bg: #222733;
+  --pill-neutral-ink: #cbd5e1;
+
+  --ui-canvas: var(--ground);
+  --ui-surface: var(--surface);
+  --ui-surface-2: var(--raised);
+  --ui-surface-3: #222733;
+  --ui-line: var(--border);
+  --ui-line-soft: var(--rule);
+  --ui-ink: var(--text);
+  --ui-ink-2: #cbd5e1;
+  --ui-muted: var(--muted);
+  --ui-signal: #38bdf8;
+  --ui-signal-dark: #0284c7;
+  --ui-signal-soft: rgba(56, 189, 248, 0.15);
+  background-color: #0b0d12;
+  background-image:
+    linear-gradient(135deg, rgba(10, 13, 19, 0.78) 0%, rgba(14, 18, 27, 0.74) 100%),
+    var(--sakura-hero-bg);
+  background-size: cover, cover;
+  background-attachment: fixed;
+}
+
+.console-app::after,
+.console-app.is-pointer-active::after {
+  opacity: 0 !important;
+  z-index: -1 !important;
+}
+
+.console-ambient-canvas {
+  height: 100%;
+  inset: 0;
+  pointer-events: none;
+  position: fixed;
+  width: 100%;
+  z-index: 1;
+  opacity: 0.45;
+}
+
+/* ==========================================================================
+   1. Left Navigation Sidebar & Topbar — Pure Studio Framed-Sheet Chrome (NO ANIME)
+   ========================================================================== */
+.console-app .sidebar,
+.console-app[data-theme="night"] .sidebar {
+  background: var(--surface-solid) !important;
+  background-image: none !important;
+  border-right: 1px solid var(--border);
+  box-shadow: none;
+  z-index: 10;
+}
+
+.console-app .brand {
+  border-bottom: 1px solid var(--rule);
+  padding: 16px 18px;
+}
+
+.console-app .brand-mark {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: none;
+  width: 34px;
+  height: 34px;
+}
+
+.console-app .brand strong {
+  color: var(--text) !important;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.console-app .brand span {
+  color: var(--muted) !important;
+  font-size: 11.5px;
+}
+
+.console-app .nav {
+  padding: 12px 10px;
+  gap: 2px;
+}
+
+.console-app .nav button {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted) !important;
+  font-size: 13.5px;
+  font-weight: 500;
+  min-height: 36px;
+  padding: 7px 12px;
+  box-shadow: none;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.console-app .nav button svg {
+  color: var(--muted) !important;
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.75;
+}
+
+.console-app .nav button:hover {
+  background: var(--raised) !important;
+  color: var(--text) !important;
+}
+
+.console-app .nav button:hover svg {
+  color: var(--text) !important;
+}
+
+.console-app .nav button.active {
+  background: var(--active) !important;
+  color: var(--text) !important;
+  font-weight: 600;
+  box-shadow: none !important;
+}
+
+.console-app .nav button.active svg {
+  color: var(--accent) !important;
+}
+
+.console-app .nav button.active::before {
+  background: var(--accent) !important;
+  box-shadow: none !important;
+  width: 2.5px;
+  border-radius: 2px;
+}
+
+.console-app .sidebar-machine-status {
+  background: var(--raised);
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  padding: 12px 16px;
+}
+
+.console-app .sidebar-machine-status span {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.console-app .sidebar-machine-status small {
+  color: var(--muted);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+
+/* Topbar */
+.console-app .console-topbar {
+  backdrop-filter: blur(12px);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: none;
+  height: 54px;
+  padding: 0 24px;
+}
+
+.console-app .console-topbar-context span {
+  color: var(--muted);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.console-app .console-topbar-context strong {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.console-app .topbar-telemetry {
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: none;
+  gap: 4px;
+  padding: 3px;
+}
+
+.console-app .topbar-telemetry > span {
+  background: var(--surface-solid);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  min-height: 26px;
+  padding: 3px 10px;
+}
+
+.console-app .topbar-telemetry > span strong {
+  color: var(--text);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.console-app .topbar-telemetry > span svg {
+  color: var(--accent);
+  width: 13px;
+  height: 13px;
+}
+
+/* Main Content Sheet */
+.console-app .shell {
+  background: transparent;
+  position: relative;
+  z-index: 2;
+}
+
+.console-app .content {
+  background: transparent;
+  max-width: 1640px;
+  padding: 18px 24px 48px;
+}
+
+/* Global Controls & Buttons (TasteSkill §8.3) */
+.console-app button {
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  min-height: 32px;
+  padding: 6px 13px;
+  box-shadow: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.console-app button.primary {
+  background: var(--primary);
+  border: 1px solid var(--primary);
+  color: var(--surface-solid);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.console-app button.primary:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.console-app input:not([type="checkbox"]):not([type="radio"]),
+.console-app select,
+.console-app textarea {
+  background: var(--surface-solid);
+  border: 1px solid var(--control);
+  border-radius: 6px;
+  box-shadow: none;
+  color: var(--text);
+  font-size: 13.5px;
+  min-height: 36px;
+  padding: 6px 11px;
+}
+
+.console-app input:not([type="checkbox"]):not([type="radio"]):focus,
+.console-app select:focus,
+.console-app textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--sakura-accent-soft);
+  outline: none;
+}
+
+/* ==========================================================================
+   2. Executive Title Rows (No Giant Anime Hero Headers)
+   ========================================================================== */
+.console-app .dashboard-command-head,
+.console-app .page-head,
+.console-app .distribution-page-head {
+  align-items: center;
+  background: var(--surface) !important;
+  background-image: none !important;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: none;
+  color: var(--text);
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  min-height: 0 !important;
+  padding: 16px 20px !important;
+  position: relative;
+}
+
+.console-app .dashboard-command-head::after,
+.console-app .page-head::after,
+.console-app .distribution-page-head::after,
+.console-app .sakura-wave-bar {
+  display: none !important;
+}
+
+.console-app .command-head-kicker {
+  color: var(--muted);
+  display: block;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.console-app .command-head-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.console-app .dashboard-command-head h1,
+.console-app .page-head h1,
+.console-app .distribution-page-head h1 {
+  color: var(--text) !important;
+  font-size: 22px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  margin: 0;
+  text-shadow: none !important;
+}
+
+.console-app .dashboard-command-head p,
+.console-app .page-head p,
+.console-app .distribution-page-head p {
+  background: transparent !important;
+  border: 0 !important;
+  color: var(--muted) !important;
+  font-size: 13px !important;
+  margin: 4px 0 0 !important;
+  padding: 0 !important;
+  backdrop-filter: none !important;
+}
+
+.console-app .command-health-pill {
+  align-items: center;
+  background: var(--pill-neutral-bg);
+  border-radius: 999px;
+  color: var(--pill-neutral-ink);
+  display: inline-flex;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+}
+
+.console-app .command-health-pill i {
+  background: var(--muted);
+  border-radius: 50%;
+  height: 6px;
+  width: 6px;
+}
+
+.console-app .command-health-pill.is-live {
+  background: var(--pill-positive-bg);
+  color: var(--pill-positive-ink);
+}
+
+.console-app .command-health-pill.is-live i {
+  background: var(--positive);
+  box-shadow: 0 0 0 3px rgba(30, 123, 79, 0.18);
+}
+
+.console-app .command-health-pill.is-danger {
+  background: var(--pill-negative-bg);
+  color: var(--pill-negative-ink);
+}
+
+.console-app .command-health-pill.is-danger i {
+  background: var(--negative);
+}
+
+.console-app .dashboard-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.console-app .dashboard-actions button:not(.primary) {
+  background: var(--surface-solid);
+  border: 1px solid var(--control);
+  color: var(--text);
+}
+
+.console-app .dashboard-actions button:not(.primary):hover {
+  background: var(--raised);
+  border-color: var(--text);
+}
+
+/* ==========================================================================
+   3. Overview (#view-dashboard) — Unified Divided KPI Strip & Broadcast Cockpit
+   ========================================================================== */
+.console-app #summaryCards.summary-grid {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: grid;
+  gap: 0 !important;
+  grid-template-columns: 1.35fr repeat(4, minmax(0, 1fr));
+  margin-bottom: 16px;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+.console-app #summaryCards .metric-card {
+  background: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-right: 1px solid var(--border) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--text) !important;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 92px;
+  padding: 14px 18px !important;
+  position: relative;
+  transition: background-color 0.14s ease;
+}
+
+.console-app #summaryCards .metric-card:last-child {
+  border-right: 0 !important;
+}
+
+.console-app #summaryCards .metric-card::before,
+.console-app #summaryCards .metric-card::after {
+  display: none !important;
+}
+
+.console-app #summaryCards .metric-card:hover {
+  background: var(--raised) !important;
+}
+
+.console-app #summaryCards .metric-card-top {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.console-app #summaryCards .metric-card-top span {
+  color: var(--muted) !important;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.console-app #summaryCards .metric-card-top small {
+  color: var(--accent) !important;
+  font-size: 11.5px;
+  font-weight: 500;
+  opacity: 0.75;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.console-app #summaryCards .metric-card:hover .metric-card-top small {
+  opacity: 1;
+  transform: translateX(2px);
+}
+
+.console-app #summaryCards .metric-card-value {
+  color: var(--text) !important;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 24px !important;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600 !important;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.console-app #summaryCards .metric-card.is-lead .metric-card-value {
+  color: var(--accent) !important;
+  font-size: 27px !important;
+}
+
+.console-app #summaryCards .metric-unit {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.console-app #summaryCards .metric-card-foot {
+  color: var(--muted) !important;
+  font-size: 11.5px;
+  margin: 6px 0 0 !important;
+}
+
+/* Dashboard Cockpit 2-Column Grid */
+.console-app .dashboard-cockpit-grid {
+  align-items: start;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1.72fr) minmax(340px, 0.98fr);
+  margin-bottom: 16px;
+}
+
+.console-app .dashboard-main-stage,
+.console-app .dashboard-side-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.console-app .panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: none;
+  padding: 16px 18px;
+}
+
+.console-app .panel-head {
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+}
+
+.console-app .panel-head h2 {
+  color: var(--text);
+  font-size: 15.5px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.console-app .panel-head p {
+  color: var(--muted);
+  font-size: 12.5px;
+  margin: 2px 0 0;
+}
+
+.console-app .panel-head-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* Dashboard 2x2 Live Multiview Wall */
+.console-app #dashboardPipelineCards.dashboard-pipeline-list {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.console-app .dashboard-multiview-card {
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.console-app .dashboard-multiview-card.running {
+  border-color: var(--positive);
+}
+
+.console-app .multiview-monitor.pipeline-card-preview {
+  aspect-ratio: 16 / 9;
+  background: #0b0e14 !important;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px) !important;
+  background-size: 24px 24px !important;
+  border-bottom: 1px solid #1e2430;
+  min-height: 168px;
+  position: relative;
+}
+
+.console-app .multiview-top-left {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+.console-app .multiview-ch-tag,
+.console-app .pipeline-ch-code {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 4px;
+  color: #e2e8f0;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+}
+
+.console-app .multiview-live-telemetry {
+  color: #38bdf8;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums;
+}
+
+.console-app .multiview-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.console-app .multiview-title-row {
+  align-items: flex-start;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.console-app .multiview-title-row h3 {
+  color: var(--text);
+  font-size: 14.5px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.console-app .multiview-title-row p {
+  color: var(--muted);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  margin: 2px 0 0;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-app .multiview-mode-tag {
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+
+.console-app .multiview-destinations {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.console-app .multiview-dest-chip,
+.console-app .multiview-scene-chip {
+  align-items: center;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 11.5px;
+  font-weight: 500;
+  gap: 5px;
+  min-height: 24px !important;
+  padding: 2px 8px !important;
+}
+
+.console-app .multiview-dest-chip:hover,
+.console-app .multiview-scene-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.console-app .multiview-dest-chip small {
+  color: var(--muted);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+}
+
+.console-app .multiview-dest-chip svg,
+.console-app .multiview-scene-chip svg {
+  color: var(--accent);
+  width: 12px;
+  height: 12px;
+}
+
+.console-app .multiview-card-footer {
+  border-top: 1px solid var(--rule);
+  padding-top: 10px;
+}
+
+.console-app .multiview-controls {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.console-app .multiview-action-btn {
+  align-items: center;
+  background: var(--surface-solid);
+  border: 1px solid var(--control);
+  border-radius: 5px;
+  color: var(--text);
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 500;
+  gap: 4px;
+  justify-content: center;
+  min-height: 28px !important;
+  padding: 4px 6px !important;
+}
+
+.console-app .multiview-action-btn svg {
+  width: 12.5px;
+  height: 12.5px;
+}
+
+.console-app .multiview-action-btn:hover:not(:disabled) {
+  background: var(--raised);
+  border-color: var(--text);
+}
+
+.console-app .multiview-action-btn.is-start {
+  background: var(--pill-positive-bg);
+  border-color: rgba(30, 123, 79, 0.35);
+  color: var(--pill-positive-ink);
+  font-weight: 600;
+}
+
+.console-app .multiview-action-btn.is-stop {
+  background: var(--pill-negative-bg);
+  border-color: rgba(196, 36, 42, 0.35);
+  color: var(--pill-negative-ink);
+  font-weight: 600;
+}
+
+/* Right Dock: Interactive Scene & Target Quick Hub */
+.console-app .dashboard-quick-hub-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.console-app .quick-hub-group {
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.console-app .quick-hub-group-head {
+  align-items: center;
+  background: var(--surface-solid);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 12px;
+}
+
+.console-app .quick-hub-group-head span {
+  align-items: center;
+  color: var(--text);
+  display: inline-flex;
+  font-size: 12.5px;
+  font-weight: 600;
+  gap: 6px;
+}
+
+.console-app .quick-hub-group-head span svg {
+  color: var(--accent);
+  width: 14px;
+  height: 14px;
+}
+
+.console-app .quick-hub-link {
+  background: transparent !important;
+  border: 0 !important;
+  color: var(--accent) !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  min-height: 22px !important;
+  padding: 0 4px !important;
+}
+
+.console-app .quick-hub-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.console-app .quick-hub-row {
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--surface-solid);
+}
+
+.console-app .quick-hub-row:last-child {
+  border-bottom: 0;
+}
+
+.console-app .quick-hub-main {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.console-app .quick-hub-code,
+.console-app .quick-hub-proto {
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  flex-shrink: 0;
+}
+
+.console-app .quick-hub-proto.is-live {
+  background: var(--pill-positive-bg);
+  border-color: rgba(30, 123, 79, 0.35);
+  color: var(--pill-positive-ink);
+}
+
+.console-app .quick-hub-main strong {
+  color: var(--text);
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.console-app .quick-hub-main small {
+  color: var(--muted);
+  display: block;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  max-width: 195px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-app .quick-hub-actions {
+  align-items: center;
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.console-app .quick-hub-actions .icon-button {
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 !important;
+  width: 26px !important;
+}
+
+.console-app .quick-hub-btn {
+  background: var(--raised);
+  border: 1px solid var(--control);
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 11.5px !important;
+  font-weight: 500;
+  min-height: 26px !important;
+  padding: 2px 8px !important;
+}
+
+.console-app .quick-hub-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Compact 2x3 Hardware Telemetry Ledger */
+.console-app #dashboardResources.dashboard-resource-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.console-app .dashboard-resource-card {
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+}
+
+.console-app .dashboard-resource-head {
+  align-items: baseline;
+  display: flex;
+  justify-content: space-between;
+}
+
+.console-app .dashboard-resource-head strong {
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.console-app .dashboard-resource-pct {
+  color: var(--text);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.console-app .dashboard-resource-bar {
+  background: var(--rule);
+  border-radius: 999px;
+  height: 5px;
+  overflow: hidden;
+}
+
+.console-app .dashboard-resource-bar i {
+  background: var(--accent);
+  border-radius: 999px;
+  display: block;
+  height: 100%;
+}
+
+.console-app .dashboard-resource-sub {
+  color: var(--muted);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Network Panel */
+.console-app .dashboard-network-panel .dashboard-section-head {
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+}
+
+.console-app .dashboard-network-panel .dashboard-network-stats {
+  align-items: center;
+  display: flex;
+  flex-direction: row;
+  gap: 16px;
+}
+
+.console-app .dashboard-network-panel .dashboard-network-stats > div {
+  align-items: baseline;
+  background: transparent;
+  border: 0;
+  display: flex;
+  gap: 6px;
+  padding: 0;
+}
+
+.console-app .dashboard-network-panel .dashboard-network-stats span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.console-app .dashboard-network-panel .dashboard-network-stats strong {
+  color: var(--text);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   4. Distribution Tasks (#view-distribution) — Dual-Pane Broadcast Rack Modules
+   ========================================================================== */
+.console-app .distribution-toolbar {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: none;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+}
+
+.console-app .pipeline-filter-group button.active {
+  background: var(--primary);
+  color: var(--surface-solid);
+  box-shadow: none;
+}
+
+.console-app #pipelineCards.pipeline-card-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+.console-app .pipeline-task-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: none;
+  display: grid !important;
+  grid-template-columns: 300px minmax(0, 1fr);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.console-app .pipeline-task-card.running {
+  border-color: var(--positive);
+}
+
+.console-app .pipeline-task-card .pipeline-card-preview {
+  aspect-ratio: auto;
+  background: #0a0d12 !important;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px) !important;
+  background-size: 22px 22px !important;
+  border-bottom: 0;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 225px;
+  position: relative;
+}
+
+.console-app .pipeline-card-preview::after {
+  display: none !important;
+}
+
+.console-app .pipeline-monitor-badges {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+.console-app .pipeline-card-rack {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.console-app .pipeline-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 10px !important;
+}
+
+.console-app .pipeline-title-line {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.console-app .pipeline-card-title-row h3 {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.console-app .pipeline-card-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.console-app .pipeline-card-tags span {
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 7px;
+}
+
+/* 3-Row Signal Routing Well */
+.console-app .pipeline-signal-well {
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.console-app .pipeline-signal-row {
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 64px minmax(0, 1fr);
+  min-height: 34px;
+  padding: 5px 10px;
+}
+
+.console-app .pipeline-signal-row:last-child {
+  border-bottom: 0;
+}
+
+.console-app .pipeline-signal-label {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.console-app .pipeline-signal-val {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.console-app .pipeline-signal-val strong {
+  color: var(--text);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-app .pipeline-signal-val small {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.console-app .pipeline-input-badge {
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+}
+
+.console-app .pipeline-inline-jump {
+  background: transparent !important;
+  border: 0 !important;
+  color: var(--accent) !important;
+  cursor: pointer;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  margin-left: auto;
+  min-height: 20px !important;
+  padding: 0 4px !important;
+}
+
+.console-app .pipeline-destination-tag {
+  align-items: center;
+  background: var(--surface-solid) !important;
+  border: 1px solid var(--control) !important;
+  border-radius: 5px !important;
+  color: var(--text) !important;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 11.5px !important;
+  font-weight: 500;
+  gap: 5px;
+  min-height: 24px !important;
+  padding: 2px 8px !important;
+}
+
+.console-app .pipeline-destination-tag:hover {
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+}
+
+.console-app .pipeline-destination-tag small {
+  color: var(--accent) !important;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.console-app .pipeline-card-footer {
+  align-items: center;
+  background: var(--surface-solid);
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px !important;
+}
+
+.console-app .pipeline-card-live-metrics {
+  display: flex;
+  gap: 16px;
+}
+
+.console-app .pipeline-card-live-metrics > span {
+  border-right: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  padding-right: 14px;
+}
+
+.console-app .pipeline-card-live-metrics > span:last-child {
+  border-right: 0;
+  padding-right: 0;
+}
+
+.console-app .pipeline-card-live-metrics small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.console-app .pipeline-card-live-metrics strong {
+  color: var(--text);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   5. Scene Composer (#view-scenes) — Inline 16:9 Live Video Preview Stage
+   ========================================================================== */
+.console-app .scene-rail-item {
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.console-app .scene-rail-item::before {
+  display: none !important;
+}
+
+.console-app .scene-rail-item.active {
+  background: var(--raised);
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.console-app .scene-rail-top {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  width: 100%;
+}
+
+.console-app .scene-rail-code {
+  color: var(--accent);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.console-app .scene-rail-type {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  padding: 1px 5px;
+}
+
+.console-app .scene-rail-bound {
+  color: var(--positive) !important;
+  font-size: 11px !important;
+  font-weight: 500;
+  margin-top: 3px;
+}
+
+.console-app .scene-rail-unbound {
+  color: var(--muted) !important;
+  font-size: 11px !important;
+  margin-top: 3px;
+}
+
+/* Inline 16:9 Live Scene Monitor Stage */
+.console-app .scene-stage-monitor {
+  background: #0a0d12;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-bottom: 16px;
+  overflow: hidden;
+}
+
+.console-app .scene-stage-viewport {
+  aspect-ratio: 16 / 9;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    #0a0d12;
+  background-size: 24px 24px;
+  max-height: 310px;
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.console-app #sceneStageVideo {
+  height: 100%;
+  object-fit: contain;
+  width: 100%;
+  background: #000;
+}
+
+.console-app .scene-stage-watermarks {
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+}
+
+.console-app .scene-stage-wm-layer {
+  max-height: 64px;
+  max-width: 160px;
+  object-fit: contain;
+  opacity: 0.9;
+  position: absolute;
+  right: 18px;
+  top: 18px;
+}
+
+.console-app .scene-stage-empty {
+  align-items: center;
+  color: #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+}
+
+.console-app .scene-stage-empty svg {
+  color: #38bdf8;
+  height: 28px;
+  width: 28px;
+}
+
+.console-app .scene-stage-empty strong {
+  color: #f8fafc;
+  font-size: 14px;
+}
+
+.console-app .scene-stage-empty small {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.console-app .scene-stage-hud-top {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  left: 12px;
+  pointer-events: none;
+  position: absolute;
+  right: 12px;
+  top: 10px;
+  z-index: 4;
+}
+
+.console-app .scene-stage-badge {
+  align-items: center;
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 5px;
+  color: #f8fafc;
+  display: inline-flex;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  gap: 6px;
+  padding: 3px 8px;
+}
+
+.console-app .scene-stage-badge i {
+  background: #22c55e;
+  border-radius: 50%;
+  box-shadow: 0 0 6px #22c55e;
+  height: 6px;
+  width: 6px;
+}
+
+.console-app .scene-stage-source-tag {
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 5px;
+  color: #38bdf8;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+}
+
+.console-app .scene-stage-clipbar {
+  align-items: center;
+  background: #11161f;
+  border-top: 1px solid #1e2636;
+  color: #cbd5e1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+}
+
+.console-app .scene-clipbar-tracks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.console-app .scene-clip-pill {
+  align-items: center;
+  background: #1a2130;
+  border: 1px solid #2b3548;
+  border-radius: 5px;
+  color: #e2e8f0;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12px;
+  gap: 6px;
+  min-height: 26px !important;
+  padding: 3px 10px !important;
+}
+
+.console-app .scene-clip-pill.active {
+  background: #1b6c80;
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.console-app .scene-clip-num {
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 3px;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  padding: 1px 5px;
+}
+
+.console-app .scene-clip-pill small {
+  color: rgba(255, 255, 255, 0.75);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+
+.console-app .scene-clipbar-summary,
+.console-app .scene-clipbar-info {
+  align-items: center;
+  color: #94a3b8;
+  display: flex;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  gap: 10px;
+}
+
+.console-app .scene-preview-clip-btn {
+  background: var(--raised);
+  border: 1px solid var(--control);
+  border-radius: 5px;
+  color: var(--accent);
+  font-size: 11.5px !important;
+  font-weight: 600;
+  min-height: 26px !important;
+  padding: 2px 8px !important;
+}
+
+/* ==========================================================================
+   6. Output Targets (#view-destinations) & Rooms (#view-rooms) — Technical Endpoint Modules
+   ========================================================================== */
+.console-app .entity-card-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.console-app .entity-control-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+}
+
+.console-app .entity-control-card.is-streaming {
+  border-color: var(--positive);
+}
+
+.console-app .entity-card-topbar {
+  align-items: center;
+  background: var(--raised);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 14px;
+}
+
+.console-app .entity-card-badges {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+.console-app .entity-slot-code {
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+}
+
+.console-app .entity-proto-tag {
+  background: var(--sakura-accent-soft);
+  border-radius: 4px;
+  color: var(--accent);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+}
+
+.console-app .entity-card-status {
+  align-items: center;
+  background: var(--pill-positive-bg);
+  border-radius: 999px;
+  color: var(--pill-positive-ink);
+  display: inline-flex;
+  font-size: 11.5px;
+  font-weight: 600;
+  gap: 5px;
+  padding: 2px 9px;
+  position: static !important;
+}
+
+.console-app .entity-control-card.disabled .entity-card-status {
+  background: var(--pill-neutral-bg);
+  color: var(--pill-neutral-ink);
+}
+
+.console-app .entity-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.console-app .entity-card-title h3 {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.console-app .entity-card-title p {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 3px 0 0;
+}
+
+.console-app .endpoint-spec-well {
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.console-app .endpoint-spec-row {
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 32px;
+  padding: 4px 10px;
+}
+
+.console-app .endpoint-spec-row:last-child {
+  border-bottom: 0;
+}
+
+.console-app .endpoint-spec-row > span {
+  color: var(--muted);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+.console-app .endpoint-spec-row > code {
+  color: var(--text);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-app .endpoint-bound-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+.console-app .endpoint-bound-pill {
+  align-items: center;
+  background: var(--surface-solid);
+  border: 1px solid var(--control);
+  border-radius: 4px;
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 11px !important;
+  font-weight: 600;
+  gap: 5px;
+  min-height: 22px !important;
+  padding: 1px 7px !important;
+}
+
+.console-app .endpoint-bound-pill i {
+  background: var(--muted);
+  border-radius: 50%;
+  height: 5px;
+  width: 5px;
+}
+
+.console-app .endpoint-bound-pill.is-live {
+  background: var(--pill-positive-bg);
+  border-color: rgba(30, 123, 79, 0.35);
+  color: var(--pill-positive-ink);
+}
+
+.console-app .endpoint-bound-pill.is-live i {
+  background: var(--positive);
+}
+
+.console-app .endpoint-unbound {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+/* Joined URL & Copy Control (TasteSkill §8.1) */
+.console-app .entity-target-address {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+}
+
+.console-app .entity-target-address-head {
+  margin-bottom: 4px;
+}
+
+.console-app .entity-target-address-head span {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.console-app .entity-joined-url {
+  align-items: stretch;
+  background: var(--surface-solid);
+  border: 1px solid var(--control);
+  border-radius: 6px;
+  display: flex;
+  overflow: hidden;
+}
+
+.console-app .entity-joined-url code {
+  color: var(--text);
+  flex: 1;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  overflow: hidden;
+  padding: 7px 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-app .entity-url-copy-btn {
+  align-items: center;
+  background: var(--raised);
+  border: 0;
+  border-left: 1px solid var(--control);
+  border-radius: 0 !important;
+  color: var(--text);
+  display: inline-flex;
+  font-size: 12px !important;
+  font-weight: 500;
+  gap: 4px;
+  min-height: 32px !important;
+  padding: 0 11px !important;
+}
+
+.console-app .entity-url-copy-btn:hover {
+  background: var(--active);
+  color: var(--accent);
+}
+
+.console-app .entity-card-actions {
+  align-items: center;
+  background: var(--surface-solid);
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 14px;
+}
+
+.console-app .entity-action-btns {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+.console-app .entity-text-btn {
+  align-items: center;
+  background: var(--surface-solid);
+  border: 1px solid var(--control);
+  border-radius: 5px;
+  color: var(--text);
+  display: inline-flex;
+  font-size: 12px !important;
+  font-weight: 500;
+  gap: 4px;
+  min-height: 28px !important;
+  padding: 3px 9px !important;
+}
+
+.console-app .entity-text-btn:hover {
+  background: var(--raised);
+  border-color: var(--text);
+}
+
+/* ==========================================================================
+   7. Tables, Settings, Dialogs & Floating Theme Switcher
+   ========================================================================== */
+.console-app table th {
+  background: transparent !important;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 9px 12px;
+  text-transform: none;
+}
+
+.console-app table td {
+  border-bottom: 1px solid var(--rule);
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  padding: 10px 12px;
+}
+
+.console-app .process-status-table th:nth-child(2),
+.console-app .process-status-table th:nth-child(4),
+.console-app .process-status-table th:nth-child(5),
+.console-app .process-status-table th:nth-child(6),
+.console-app .process-status-table th:nth-child(7),
+.console-app .process-status-table td:nth-child(2),
+.console-app .process-status-table td:nth-child(4),
+.console-app .process-status-table td:nth-child(5),
+.console-app .process-status-table td:nth-child(6),
+.console-app .process-status-table td:nth-child(7) {
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Pipeline 7-Step Editor Drawer */
+.console-app .pipeline-form-panel {
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+}
+
+.console-app .pipeline-form-heading {
+  background: var(--raised) !important;
+  background-image: none !important;
+  border-bottom: 1px solid var(--border);
+  color: var(--text) !important;
+  padding: 14px 20px;
+}
+
+.console-app .pipeline-form-heading h2 {
+  color: var(--text) !important;
+  font-size: 17px;
+}
+
+.console-app .pipeline-form-heading p {
+  color: var(--muted) !important;
+}
+
+.console-app .pipeline-editor-nav button.active {
+  background: var(--active);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* Settings Workspace */
+.console-app #view-settings.active {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 220px minmax(0, 1fr);
+}
+
+.console-app #view-settings > .page-head {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+
+.console-app .settings-tabs {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  align-self: start;
+}
+
+.console-app .settings-tabs button {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  justify-content: flex-start;
+  text-align: left;
+  width: 100%;
+}
+
+.console-app .settings-tabs button.active {
+  background: var(--primary);
+  color: var(--surface-solid);
+  font-weight: 600;
+}
+
+.console-app .security-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px 24px;
+}
+
+/* Floating Sakura Theme Switcher (Outer Background Only) */
+.sakura-scheme-widget {
+  bottom: 18px;
+  position: fixed;
+  right: 22px;
+  z-index: 90;
+}
+
+.sakura-scheme-trigger {
+  align-items: center;
+  backdrop-filter: blur(12px);
+  background: rgba(19, 20, 22, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  color: #ffffff;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+}
+
+.sakura-scheme-menu {
+  backdrop-filter: blur(16px);
+  background: rgba(19, 20, 22, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  bottom: 46px;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 220px;
+  padding: 12px;
+  position: absolute;
+  right: 0;
+}
+
+.sakura-scheme-menu[hidden] {
+  display: none !important;
+}
+
+.sakura-skin-grid {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.sakura-skin-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  color: #e2e8f0;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 6px 8px;
+}
+
+.sakura-skin-btn.active {
+  background: #1b6c80;
+  border-color: #38bdf8;
+  color: #fff;
+}
+
+@media (max-width: 1280px) {
+  .console-app .dashboard-cockpit-grid,
+  .console-app #pipelineCards.pipeline-card-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .console-app .entity-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+
+/* ==========================================================================
+   v6.1 Look-and-Fix Refinements (TasteSkill Visual Audit)
+   ========================================================================== */
+
+/* 1. Above-the-fold compact vertical rhythm on Overview so all 4 live monitors + hardware ledger fit on 1910x915 */
+.console-app .content {
+  padding: 14px 22px 36px;
+}
+
+.console-app .dashboard-command-head,
+.console-app .page-head,
+.console-app .distribution-page-head {
+  margin-bottom: 12px;
+  padding: 12px 18px !important;
+}
+
+.console-app #summaryCards.summary-grid {
+  margin-bottom: 12px;
+}
+
+.console-app #summaryCards .metric-card {
+  min-height: 76px;
+  padding: 10px 16px !important;
+}
+
+.console-app #summaryCards .metric-card-value {
+  font-size: 22px !important;
+}
+
+.console-app #summaryCards .metric-card.is-lead .metric-card-value {
+  font-size: 24px !important;
+}
+
+.console-app .dashboard-cockpit-grid {
+  gap: 14px;
+}
+
+.console-app .dashboard-main-stage,
+.console-app .dashboard-side-dock {
+  gap: 12px;
+}
+
+.console-app .panel {
+  padding: 13px 16px;
+}
+
+.console-app .panel-head {
+  margin-bottom: 10px;
+  padding-bottom: 9px;
+}
+
+.console-app #dashboardPipelineCards.dashboard-pipeline-list {
+  gap: 12px;
+}
+
+.console-app .multiview-monitor.pipeline-card-preview {
+  aspect-ratio: 16 / 8.2;
+  max-height: 156px;
+  min-height: 140px;
+}
+
+.console-app .multiview-card-body {
+  gap: 7px;
+  padding: 9px 12px;
+}
+
+.console-app .multiview-card-footer {
+  padding-top: 7px;
+}
+
+/* 2. Ensure live video feed inside .pipeline-card-preview is 100% bright and unobstructed */
+.console-app .pipeline-card-preview::before {
+  opacity: 0.15 !important;
+}
+.console-app .pipeline-card-preview.is-receiving::before {
+  opacity: 0 !important;
+  display: none !important;
+}
+.console-app .pipeline-card-monitor-image {
+  height: 100%;
+  inset: 0;
+  object-fit: cover;
+  position: absolute;
+  width: 100%;
+  z-index: 1;
+}
+.console-app .pipeline-card-preview-top,
+.console-app .pipeline-card-preview-meta {
+  position: relative;
+  z-index: 3;
+}
+.console-app .pipeline-card-preview-trigger {
+  position: relative;
+  z-index: 2;
+}
+
+/* 3. Fix Quick Hub icon buttons so Copy & Power SVG icons are crisp and visible */
+.console-app .quick-hub-row {
+  padding: 6px 10px;
+}
+.console-app .quick-hub-actions .icon-button {
+  align-items: center;
+  background: var(--surface-solid) !important;
+  border: 1px solid var(--control) !important;
+  border-radius: 5px !important;
+  color: var(--text) !important;
+  display: inline-flex !important;
+  height: 26px !important;
+  justify-content: center;
+  min-height: 26px !important;
+  padding: 0 !important;
+  width: 26px !important;
+}
+.console-app .quick-hub-actions .icon-button svg {
+  color: var(--text) !important;
+  height: 13px !important;
+  stroke: currentColor !important;
+  width: 13px !important;
+}
+.console-app .quick-hub-actions .icon-button:hover {
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+}
+.console-app .quick-hub-actions .icon-button:hover svg {
+  color: var(--accent) !important;
+}
+
+/* 4. Fix Distribution Card Primary Action Button (show full text '启动推流' / '停止推流', not a circle) */
+.console-app .pipeline-card-actions {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+.console-app .pipeline-card-actions .pipeline-primary-control {
+  align-items: center;
+  border-radius: 6px !important;
+  display: inline-flex !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  gap: 6px !important;
+  height: 32px !important;
+  justify-content: center;
+  min-height: 32px !important;
+  min-width: 92px !important;
+  padding: 0 12px !important;
+  width: auto !important;
+}
+.console-app .pipeline-card-actions .pipeline-primary-control span {
+  display: inline !important;
+  font-size: 12.5px !important;
+  line-height: 1 !important;
+  opacity: 1 !important;
+  position: static !important;
+  width: auto !important;
+  height: auto !important;
+  clip: auto !important;
+}
+.console-app .pipeline-card-actions .pipeline-primary-control.is-start {
+  background: var(--positive) !important;
+  border: 1px solid var(--positive) !important;
+  color: #ffffff !important;
+}
+.console-app .pipeline-card-actions .pipeline-primary-control.is-stop {
+  background: var(--negative) !important;
+  border: 1px solid var(--negative) !important;
+  color: #ffffff !important;
+}
+.console-app .pipeline-card-actions .icon-button {
+  align-items: center;
+  background: var(--surface-solid) !important;
+  border: 1px solid var(--control) !important;
+  border-radius: 6px !important;
+  color: var(--text) !important;
+  display: inline-flex !important;
+  height: 32px !important;
+  justify-content: center;
+  min-height: 32px !important;
+  padding: 0 !important;
+  width: 32px !important;
+}
+.console-app .pipeline-card-actions .icon-button svg {
+  color: var(--text) !important;
+  height: 14px !important;
+  stroke: currentColor !important;
+  width: 14px !important;
+}
+
+/* 5. Fix Scene Stage Monitor to be a True 16:9 Left Viewport + Right Stage Inspector (No Black Pillarbars!) */
+.console-app .scene-stage-monitor {
+  background: #0d1118;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: grid;
+  grid-template-columns: 440px minmax(0, 1fr);
+  margin-bottom: 14px;
+  overflow: hidden;
+}
+
+.console-app .scene-stage-viewport {
+  aspect-ratio: 16 / 9;
+  border-right: 1px solid #1e2636;
+  height: 248px;
+  max-height: 248px;
+  width: 440px;
+}
+
+.console-app #sceneStageVideo {
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}
+
+.console-app .scene-stage-inspector {
+  background: #11161f;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 18px;
+}
+
+.console-app .scene-stage-inspector-head {
+  align-items: center;
+  border-bottom: 1px solid #1e2636;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+}
+
+.console-app .scene-stage-inspector-head span {
+  color: #38bdf8;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.console-app .scene-stage-inspector-head small {
+  color: #94a3b8;
+  font-size: 11.5px;
+}
+
+.console-app .scene-stage-inspector .scene-stage-clipbar {
+  background: transparent;
+  border-top: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 0;
+}
+
+
+/* ==========================================================================
+   v6.2 Final Micro-Polish
+   ========================================================================== */
+.console-app .pipeline-card-actions .pipeline-primary-control span {
+  clip: auto !important;
+  clip-path: none !important;
+  overflow: visible !important;
+  white-space: nowrap !important;
+}
+
+.console-app .pipeline-task-card .pipeline-card-footer {
+  align-items: stretch;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px !important;
+}
+
+.console-app .pipeline-task-card .pipeline-card-live-metrics {
+  border-bottom: 1px solid var(--rule);
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-bottom: 8px;
+  width: 100%;
+}
+
+.console-app .pipeline-task-card .pipeline-card-actions {
+  justify-content: space-between;
+  width: 100%;
+}
+
+.console-app .pipeline-task-card .pipeline-card-actions .pipeline-primary-control {
+  margin-right: auto;
+}
+
+/* Scene Stage Inspector 2x3 Spec Grid & Non-wrapping Preview Button */
+.console-app .scene-inspector-grid {
+  display: grid;
+  gap: 8px 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 10px;
+  width: 100%;
+}
+
+.console-app .scene-inspector-cell {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid #1f293a;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+}
+
+.console-app .scene-inspector-cell span {
+  color: #8b98a9;
+  font-size: 11px;
+}
+
+.console-app .scene-inspector-cell strong {
+  color: #f1f5f9;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-app .scene-clip-add-btn {
+  background: transparent !important;
+  border: 1px dashed #38bdf8 !important;
+  color: #38bdf8 !important;
+}
+
+.console-app .scene-playlist-item {
+  align-items: center;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+}
+
+.console-app .scene-playlist-actions {
+  align-items: center;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.console-app .scene-preview-clip-btn {
+  white-space: nowrap !important;
+  width: auto !important;
+}
+
+
+/* ==========================================================================
+   v6.3 Executive Broadcast Signal Confirmation Dialog (#pipelineActionDialog)
+   ========================================================================== */
+.pipeline-action-dialog {
+  background: var(--surface-solid, #ffffff) !important;
+  border: 1px solid var(--border, #e2e6ec) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 24px 60px -12px rgba(10, 14, 22, 0.38), 0 0 0 1px rgba(15, 23, 42, 0.06) !important;
+  color: var(--text, #131416) !important;
+  max-width: 520px !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+  width: min(520px, calc(100vw - 32px)) !important;
+}
+
+.pipeline-action-dialog::backdrop {
+  backdrop-filter: blur(6px) !important;
+  background: rgba(10, 14, 22, 0.56) !important;
+}
+
+.pipeline-action-dialog .pipeline-action-shell {
+  align-items: stretch !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  grid-template-columns: none !important;
+  padding: 0 !important;
+  width: 100% !important;
+}
+
+/* Top Broadcast Tally Header */
+.pipeline-action-dialog .pipeline-action-header {
+  background: var(--raised, #f7f9fb);
+  border-bottom: 1px solid var(--border, #e2e6ec);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 22px 16px;
+}
+
+.pipeline-action-dialog[data-action="stop"] .pipeline-action-header {
+  background: linear-gradient(180deg, rgba(196, 36, 42, 0.06) 0%, rgba(247, 249, 251, 0.6) 100%);
+  border-top: 3px solid #c4242a;
+}
+
+.pipeline-action-dialog[data-action="start"] .pipeline-action-header {
+  background: linear-gradient(180deg, rgba(30, 123, 79, 0.06) 0%, rgba(247, 249, 251, 0.6) 100%);
+  border-top: 3px solid #1e7b4f;
+}
+
+.pipeline-action-dialog .pipeline-action-header-top {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pipeline-action-dialog .pipeline-action-kicker {
+  align-items: center;
+  background: var(--pill-negative-bg, #ffedea);
+  border: 1px solid rgba(196, 36, 42, 0.24);
+  border-radius: 4px;
+  color: var(--pill-negative-ink, #831c1e);
+  display: inline-flex;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 600;
+  gap: 6px;
+  letter-spacing: 0.03em;
+  padding: 2px 8px;
+}
+
+.pipeline-action-dialog[data-action="start"] .pipeline-action-kicker {
+  background: var(--pill-positive-bg, #dcfae5);
+  border-color: rgba(30, 123, 79, 0.24);
+  color: var(--pill-positive-ink, #04250e);
+}
+
+.pipeline-action-dialog .pipeline-action-kicker i {
+  background: #c4242a;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(196, 36, 42, 0.2);
+  height: 6px;
+  width: 6px;
+}
+
+.pipeline-action-dialog[data-action="start"] .pipeline-action-kicker i {
+  background: #1e7b4f;
+  box-shadow: 0 0 0 2px rgba(30, 123, 79, 0.2);
+}
+
+.pipeline-action-dialog .pipeline-action-telemetry {
+  background: #0f141c;
+  border: 1px solid #252f3f;
+  border-radius: 4px;
+  color: #38bdf8;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  padding: 2px 8px;
+}
+
+.pipeline-action-dialog .pipeline-action-title-row {
+  align-items: flex-start;
+  display: flex;
+  gap: 14px;
+}
+
+.pipeline-action-dialog .pipeline-action-mark {
+  align-items: center;
+  background: var(--pill-negative-bg, #ffedea) !important;
+  border: 1px solid rgba(196, 36, 42, 0.28) !important;
+  border-radius: 9px !important;
+  color: #c4242a !important;
+  display: inline-flex !important;
+  flex-shrink: 0;
+  height: 40px !important;
+  justify-content: center;
+  width: 40px !important;
+}
+
+.pipeline-action-dialog[data-action="start"] .pipeline-action-mark {
+  background: var(--pill-positive-bg, #dcfae5) !important;
+  border-color: rgba(30, 123, 79, 0.28) !important;
+  color: #1e7b4f !important;
+}
+
+.pipeline-action-dialog .pipeline-action-mark svg {
+  height: 20px !important;
+  width: 20px !important;
+}
+
+.pipeline-action-dialog .pipeline-action-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pipeline-action-dialog #pipelineActionTitle {
+  color: var(--text, #131416) !important;
+  font-size: 18px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  margin: 0 !important;
+}
+
+.pipeline-action-dialog #pipelineActionDescription {
+  color: var(--muted, #5a6065) !important;
+  font-size: 13px !important;
+  line-height: 1.45;
+  margin: 0 !important;
+}
+
+/* Middle Content: Divided 4-Row Signal Impact Ledger */
+.pipeline-action-dialog .pipeline-action-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 22px !important;
+}
+
+.pipeline-action-dialog .pipeline-action-summary {
+  background: var(--raised, #f7f9fb) !important;
+  border: 1px solid var(--border, #e2e6ec) !important;
+  border-radius: 8px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  margin: 0 !important;
+  overflow: hidden;
+  padding: 0 !important;
+}
+
+.pipeline-action-dialog .pipeline-action-row {
+  align-items: center;
+  border-bottom: 1px solid var(--rule, #eef1f4);
+  display: grid !important;
+  gap: 12px;
+  grid-template-columns: 96px minmax(0, 1fr);
+  min-height: 38px;
+  padding: 8px 14px !important;
+}
+
+.pipeline-action-dialog .pipeline-action-row:last-child {
+  border-bottom: 0;
+}
+
+.pipeline-action-dialog .pipeline-action-row.is-endpoints {
+  align-items: flex-start;
+  padding-bottom: 10px !important;
+  padding-top: 10px !important;
+}
+
+.pipeline-action-dialog .pipeline-action-row dt {
+  color: var(--muted, #5a6065) !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  margin: 0 !important;
+}
+
+.pipeline-action-dialog .pipeline-action-row dd {
+  align-items: center;
+  color: var(--text, #131416) !important;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px !important;
+  font-weight: 500;
+  gap: 8px;
+  margin: 0 !important;
+  min-width: 0;
+}
+
+.pipeline-action-dialog #pipelineActionPipelineName {
+  color: var(--text, #131416);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.pipeline-action-dialog .pipeline-action-mode-chip {
+  background: var(--surface-solid, #ffffff);
+  border: 1px solid var(--border, #e2e6ec);
+  border-radius: 4px;
+  color: var(--muted, #5a6065);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 7px;
+}
+
+.pipeline-action-dialog .action-dialog-proto {
+  background: var(--sakura-accent-soft, rgba(27, 108, 128, 0.1));
+  border-radius: 4px;
+  color: var(--accent, #1b6c80);
+  flex-shrink: 0;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+}
+
+.pipeline-action-dialog .pipeline-action-row code {
+  color: var(--text, #131416);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pipeline-action-dialog #pipelineActionDestinationList {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+}
+
+.pipeline-action-dialog .action-dialog-endpoint {
+  align-items: center;
+  background: var(--surface-solid, #ffffff);
+  border: 1px solid var(--border, #e2e6ec);
+  border-radius: 6px;
+  display: flex;
+  gap: 8px;
+  padding: 6px 10px;
+  width: 100%;
+}
+
+.pipeline-action-dialog .action-dialog-endpoint strong {
+  color: var(--text, #131416);
+  flex-shrink: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.pipeline-action-dialog .action-dialog-endpoint code {
+  color: var(--muted, #5a6065);
+  flex: 1;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Warning Notice Strip */
+.pipeline-action-dialog .pipeline-action-notice {
+  align-items: flex-start;
+  background: var(--pill-warning-bg, #fffbeb);
+  border: 1px solid rgba(217, 119, 6, 0.28);
+  border-radius: 7px;
+  color: var(--pill-warning-ink, #92400e);
+  display: flex;
+  font-size: 12px;
+  gap: 8px;
+  line-height: 1.45;
+  padding: 9px 12px;
+}
+
+.pipeline-action-dialog[data-action="start"] .pipeline-action-notice {
+  background: var(--sakura-accent-soft, rgba(27, 108, 128, 0.08));
+  border-color: rgba(27, 108, 128, 0.24);
+  color: var(--accent, #1b6c80);
+}
+
+.pipeline-action-dialog .pipeline-action-notice svg {
+  flex-shrink: 0;
+  height: 15px;
+  margin-top: 1px;
+  width: 15px;
+}
+
+/* Bottom Footer Actions */
+.pipeline-action-dialog .pipeline-action-actions {
+  align-items: center;
+  background: var(--raised, #f7f9fb);
+  border-top: 1px solid var(--border, #e2e6ec);
+  display: flex !important;
+  gap: 10px !important;
+  justify-content: flex-end !important;
+  margin: 0 !important;
+  padding: 13px 22px !important;
+}
+
+.pipeline-action-dialog #cancelPipelineActionBtn {
+  background: var(--surface-solid, #ffffff) !important;
+  border: 1px solid var(--control, #cbd2d9) !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+  color: var(--text, #131416) !important;
+  cursor: pointer;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  height: 36px !important;
+  min-height: 36px !important;
+  outline: none !important;
+  padding: 0 16px !important;
+}
+
+.pipeline-action-dialog #cancelPipelineActionBtn:hover {
+  background: var(--active, #ebeef2) !important;
+  border-color: var(--text, #131416) !important;
+}
+
+.pipeline-action-dialog #cancelPipelineActionBtn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(19, 20, 22, 0.15) !important;
+}
+
+.pipeline-action-dialog #confirmPipelineActionBtn {
+  align-items: center;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+  cursor: pointer;
+  display: inline-flex !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  gap: 7px !important;
+  height: 36px !important;
+  justify-content: center;
+  min-height: 36px !important;
+  padding: 0 18px !important;
+}
+
+.pipeline-action-dialog #confirmPipelineActionBtn svg {
+  height: 14px !important;
+  width: 14px !important;
+}
+
+.pipeline-action-dialog #confirmPipelineActionBtn.danger {
+  background: #c4242a !important;
+  border: 1px solid #c4242a !important;
+  color: #ffffff !important;
+}
+
+.pipeline-action-dialog #confirmPipelineActionBtn.danger:hover {
+  background: #a51c21 !important;
+  border-color: #a51c21 !important;
+}
+
+.pipeline-action-dialog #confirmPipelineActionBtn.primary {
+  background: #1e7b4f !important;
+  border: 1px solid #1e7b4f !important;
+  color: #ffffff !important;
+}
+
+.pipeline-action-dialog #confirmPipelineActionBtn.primary:hover {
+  background: #16603d !important;
+  border-color: #16603d !important;
+}
+
+
+/* ==========================================================================
+   v6.4 k1taxq.cloud Sakura Lanyard Scroll Cat + Scale/Fade Pop-in Transitions
+   ========================================================================== */
+
+/* 1. Hanging Scroll Cat Lanyard (.sakura-cd-top) */
+.sakura-cd-top {
+  background: url("/assets/wallpapers/scroll.png") no-repeat bottom center / contain;
+  cursor: pointer;
+  display: block;
+  filter: drop-shadow(0 6px 14px rgba(15, 23, 42, 0.24));
+  height: 900px;
+  opacity: 1;
+  pointer-events: auto;
+  position: fixed;
+  right: 18px;
+  top: -920px;
+  transform-origin: top center;
+  transition: top 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.25s ease;
+  width: 68px;
+  z-index: 88;
+}
+
+.sakura-cd-top.cd-is-visible {
+  top: -326px;
+}
+
+.sakura-cd-top.cd-is-visible:hover {
+  filter: drop-shadow(0 10px 20px rgba(254, 150, 0, 0.38));
+  transform: translateY(10px) rotate(-1.5deg);
+}
+
+.sakura-cd-top.cd-is-visible:active {
+  transform: translateY(22px);
+}
+
+@media (max-height: 760px) {
+  .sakura-cd-top.cd-is-visible {
+    top: -440px;
+  }
+}
+
+@media (max-width: 860px) {
+  .sakura-cd-top {
+    right: 8px;
+    width: 54px;
+  }
+  .sakura-cd-top.cd-is-visible {
+    top: -420px;
+  }
+}
+
+/* 2. Theme Switcher (切换主题 | SCHEME TOOL) — k1taxq.cloud scale + gradient fade */
+.sakura-scheme-widget {
+  bottom: 18px;
+  position: fixed;
+  right: 22px;
+  z-index: 95;
+}
+
+.sakura-scheme-trigger {
+  align-items: center;
+  backdrop-filter: blur(14px);
+  background: rgba(19, 20, 22, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  color: #ffffff;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 8px;
+  height: 36px;
+  padding: 0 15px;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.sakura-scheme-trigger:hover {
+  background: rgba(19, 20, 22, 0.96);
+  border-color: rgba(254, 150, 0, 0.65);
+  box-shadow: 0 12px 32px rgba(254, 150, 0, 0.25);
+  transform: translateY(-1px);
+}
+
+.sakura-scheme-trigger .sakura-gear-icon {
+  animation: sakura-gear-spin 8s linear infinite;
+  height: 14px;
+  width: 14px;
+}
+
+@keyframes sakura-gear-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.sakura-skin-menu {
+  backdrop-filter: blur(18px) saturate(150%);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 252, 0.92) 100%);
+  border: 1px solid rgba(226, 230, 236, 0.92);
+  border-radius: 12px;
+  bottom: 48px;
+  box-shadow: 0 4px 40px -6px rgba(15, 23, 42, 0.38), 0 0 0 1px rgba(255, 255, 255, 0.6) inset;
+  color: #131416;
+  display: flex !important;
+  flex-direction: column;
+  gap: 10px;
+  opacity: 0;
+  padding: 14px 14px 12px;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  transform: scale(0.32) translateY(14px);
+  transform-origin: bottom right;
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.38s;
+  visibility: hidden;
+  width: 248px;
+}
+
+.console-app[data-theme="night"] ~ .sakura-scheme-widget .sakura-skin-menu {
+  background: linear-gradient(155deg, rgba(22, 27, 36, 0.96) 0%, rgba(15, 18, 25, 0.94) 100%);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 44px -6px rgba(0, 0, 0, 0.65);
+  color: #f1f5f9;
+}
+
+.sakura-skin-menu::after {
+  border-color: rgba(248, 250, 252, 0.95) transparent transparent;
+  border-style: solid;
+  border-width: 7px;
+  bottom: -14px;
+  content: "";
+  position: absolute;
+  right: 26px;
+}
+
+.console-app[data-theme="night"] ~ .sakura-scheme-widget .sakura-skin-menu::after {
+  border-top-color: rgba(15, 18, 25, 0.95);
+}
+
+.sakura-skin-menu.show {
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1) translateY(0);
+  visibility: visible;
+}
+
+.sakura-skin-head {
+  align-items: center;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: 8px;
+}
+
+.sakura-skin-head strong {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.sakura-skin-head span {
+  color: #fe9600;
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.sakura-skin-grid {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.sakura-skin-grid button {
+  align-items: center;
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 8px;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 6px;
+  height: 34px;
+  justify-content: flex-start;
+  padding: 0 10px;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.sakura-skin-grid button svg {
+  flex-shrink: 0;
+  height: 14px;
+  width: 14px;
+}
+
+.sakura-skin-grid button:hover {
+  background: rgba(254, 150, 0, 0.14);
+  border-color: rgba(254, 150, 0, 0.55);
+  color: #d97706;
+  transform: scale(1.03);
+}
+
+.sakura-skin-grid button.active {
+  background: linear-gradient(135deg, #fe9600 0%, #f59e0b 100%);
+  border-color: #fe9600;
+  box-shadow: 0 4px 12px rgba(254, 150, 0, 0.32);
+  color: #ffffff;
+}
+
+/* 3. Scale + Gradient Fade Pop-in Animation for All Modals, Popovers & Drawers */
+@keyframes sakura-modal-zoom-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.72) translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes sakura-backdrop-fade-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+dialog.dialog-system-v2[open],
+.console-app dialog[open] {
+  animation: sakura-modal-zoom-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+  transform-origin: center center !important;
+}
+
+dialog.dialog-system-v2[open]::backdrop,
+.console-app dialog[open]::backdrop {
+  animation: sakura-backdrop-fade-in 0.3s ease-out both !important;
+}
+
+/* Form drawers (新建输出目标 / 创建本地直播间 / 创建或编辑分发任务) & User Menu & Help Popover */
+.console-app .entity-form-panel:not([hidden]),
+.console-app .pipeline-form-panel:not([hidden]) {
+  animation: sakura-modal-zoom-in 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top center;
+}
+
+.console-app .console-user-menu:not([hidden]) {
+  animation: sakura-modal-zoom-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top right;
+}
+
+.parameter-help-popover:popover-open {
+  animation: sakura-modal-zoom-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center center;
+}
+
+
+/* ==========================================================================
+   v6.5 Executive Commercial Console (Default Pure Solid Slate + Hero Hardware Deck + Clean Modal)
+   ========================================================================== */
+
+/* 1. Remove Hanging Cat Lanyard */
+.sakura-cd-top,
+#sakuraScrollLanyard {
+  display: none !important;
+}
+
+/* 2. Refined Pure Solid Default Background ("slate") & Optional Anime Skins */
+.console-app,
+.console-app[data-sakura-skin="slate"] {
+  --ground: #e8eef4;
+  --surface: #ffffff;
+  --surface-solid: #ffffff;
+  --raised: #f5f8fb;
+  --active: #eaeff5;
+  --border: #d8e1eb;
+  --rule: #e7edf4;
+  --control: #c5d1de;
+  --text: #0f172a;
+  --muted: #526275;
+  --faint: #64748b;
+  --accent: #0f6d82;
+  background-color: #e8eef4 !important;
+  background-image: linear-gradient(180deg, #edf2f7 0%, #e4ebf2 100%) !important;
+  background-attachment: fixed;
+}
+
+/* Dark solid theme ("night") — pure dark background without anime wallpaper by default */
+.console-app[data-theme="night"],
+.console-app[data-sakura-skin="night"] {
+  background-color: #0d121a !important;
+  background-image: linear-gradient(180deg, #101621 0%, #0b0f17 100%) !important;
+}
+
+/* Explicit Anime Skins when chosen from 切换主题 | SCHEME TOOL */
+.console-app[data-sakura-skin="reze"] {
+  --sakura-hero-bg: url('/assets/wallpapers/bg-hero.png');
+  background-image:
+    linear-gradient(135deg, rgba(246, 248, 251, 0.72) 0%, rgba(240, 244, 249, 0.65) 50%, rgba(248, 246, 244, 0.70) 100%),
+    var(--sakura-hero-bg) !important;
+  background-size: cover, cover !important;
+  background-position: center, center !important;
+}
+.console-app[data-sakura-skin="fuji"] {
+  --sakura-hero-bg: url('/assets/wallpapers/bg-fuji.png');
+  background-image:
+    linear-gradient(135deg, rgba(246, 248, 251, 0.72) 0%, rgba(240, 244, 249, 0.65) 100%),
+    var(--sakura-hero-bg) !important;
+  background-size: cover, cover !important;
+}
+.console-app[data-sakura-skin="sunset"] {
+  --sakura-hero-bg: url('/assets/wallpapers/bg-sunset.png');
+  background-image:
+    linear-gradient(135deg, rgba(246, 248, 251, 0.72) 0%, rgba(240, 244, 249, 0.65) 100%),
+    var(--sakura-hero-bg) !important;
+  background-size: cover, cover !important;
+}
+.console-app[data-sakura-skin="sakura"] {
+  --sakura-hero-bg: url('/assets/wallpapers/card-5.png');
+  background-image:
+    linear-gradient(135deg, rgba(246, 248, 251, 0.72) 0%, rgba(240, 244, 249, 0.65) 100%),
+    var(--sakura-hero-bg) !important;
+  background-size: cover, cover !important;
+}
+
+/* Deep Navy Enterprise Sidebar on Pure Slate Theme (like classic broadcast console) */
+.console-app[data-sakura-skin="slate"] .sidebar {
+  background: #0f1b28 !important;
+  border-right: 1px solid #1e2d3d !important;
+  color: #e2e8f0 !important;
+}
+
+.console-app[data-sakura-skin="slate"] .brand {
+  border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+.console-app[data-sakura-skin="slate"] .brand strong {
+  color: #ffffff !important;
+}
+
+.console-app[data-sakura-skin="slate"] .brand span {
+  color: #94a3b8 !important;
+}
+
+.console-app[data-sakura-skin="slate"] .sidebar-collapse-button {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #cbd5e1 !important;
+}
+
+.console-app[data-sakura-skin="slate"] .nav button {
+  color: #94a3b8 !important;
+}
+
+.console-app[data-sakura-skin="slate"] .nav button:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: #f1f5f9 !important;
+}
+
+.console-app[data-sakura-skin="slate"] .nav button.active {
+  background: rgba(20, 184, 166, 0.14) !important;
+  color: #ffffff !important;
+}
+
+.console-app[data-sakura-skin="slate"] .nav button.active svg {
+  color: #2dd4bf !important;
+}
+
+.console-app[data-sakura-skin="slate"] .nav button.active::before {
+  background: #2dd4bf !important;
+}
+
+.console-app[data-sakura-skin="slate"] .sidebar-footer {
+  border-top-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+.console-app[data-sakura-skin="slate"] .device-online strong {
+  color: #f1f5f9 !important;
+}
+
+.console-app[data-sakura-skin="slate"] .device-online small {
+  color: #64748b !important;
+}
+
+/* 3. Overview Hero Hardware & Encoder Telemetry Deck */
+.console-app .dashboard-hardware-deck {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-bottom: 14px;
+  padding: 16px 20px !important;
+}
+
+.console-app .dashboard-hardware-deck .panel-head {
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+}
+
+.console-app .dashboard-hardware-deck .panel-head h2 {
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.console-app .dashboard-hardware-deck .panel-head p {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 3px 0 0;
+}
+
+.console-app #dashboardResources.dashboard-resource-grid {
+  display: grid !important;
+  gap: 12px !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+.console-app .dashboard-resource-card {
+  background: var(--surface-solid) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+  justify-content: space-between;
+  min-height: 158px !important;
+  overflow: hidden;
+  padding: 14px 16px 12px !important;
+  position: relative;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.console-app .dashboard-resource-card::before {
+  background: var(--resource-accent, #0f6d82);
+  content: "";
+  height: 3px;
+  left: 0;
+  opacity: 0.85;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+
+.console-app .dashboard-resource-card:hover {
+  border-color: color-mix(in srgb, var(--resource-accent, #0f6d82) 45%, var(--border)) !important;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06) !important;
+}
+
+.console-app .hw-card-top {
+  align-items: flex-start;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+}
+
+.console-app .hw-card-title-group {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+
+.console-app .hw-card-icon {
+  align-items: center;
+  background: color-mix(in srgb, var(--resource-accent, #0f6d82) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--resource-accent, #0f6d82) 24%, transparent);
+  border-radius: 7px;
+  color: var(--resource-accent, #0f6d82);
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 34px;
+  justify-content: center;
+  width: 34px;
+}
+
+.console-app .hw-card-icon svg {
+  height: 17px;
+  width: 17px;
+}
+
+.console-app .hw-card-title-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.console-app .hw-card-name-row {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+.console-app .hw-card-name-row strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.console-app .hw-card-badge {
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+.console-app .hw-card-subtitle {
+  color: var(--muted);
+  display: block;
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-app .hw-card-reading .dashboard-resource-pct {
+  color: var(--text);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 24px !important;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.console-app .hw-card-visual {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.console-app .dashboard-resource-bar {
+  background: var(--rule) !important;
+  border-radius: 999px;
+  height: 5px !important;
+  overflow: hidden;
+  width: 100%;
+}
+
+.console-app .dashboard-resource-bar i {
+  background: var(--resource-accent, #0f6d82) !important;
+  border-radius: 999px;
+  display: block;
+  height: 100%;
+  transition: width 0.35s ease;
+}
+
+.console-app .hw-sparkline-wrap {
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  height: 44px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.console-app .hw-sparkline-canvas {
+  display: block;
+  height: 44px;
+  width: 100%;
+}
+
+.console-app .hw-card-specs {
+  border-top: 1px solid var(--rule);
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-top: 8px;
+}
+
+.console-app .hw-spec-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.console-app .hw-spec-cell span {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.console-app .hw-spec-cell strong {
+  color: var(--text);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 4. Overview Full-Width Multiview & Bottom Split */
+.console-app #view-dashboard .dashboard-pipeline-panel {
+  margin-bottom: 14px;
+}
+
+.console-app .dashboard-bottom-split {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: 1fr 1.15fr;
+  align-items: stretch;
+}
+
+.console-app .dashboard-bottom-split > section {
+  margin: 0 !important;
+}
+
+@media (max-width: 1280px) {
+  .console-app #dashboardResources.dashboard-resource-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .console-app .dashboard-bottom-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 5. Clean Commercial Stop/Start Confirmation Modal (#pipelineActionDialog) */
+dialog#pipelineActionDialog.pipeline-action-dialog {
+  border-radius: 10px !important;
+  max-width: 440px !important;
+  width: calc(100vw - 32px) !important;
+}
+
+.pipeline-action-dialog .pipeline-action-head-clean {
+  align-items: flex-start;
+  display: flex;
+  gap: 14px;
+  padding: 22px 24px 14px !important;
+}
+
+.pipeline-action-dialog .pipeline-action-mark {
+  flex-shrink: 0;
+  height: 40px !important;
+  width: 40px !important;
+}
+
+.pipeline-action-dialog .pipeline-action-heading h2 {
+  font-size: 17px !important;
+  font-weight: 700 !important;
+  line-height: 1.3 !important;
+  margin: 0 !important;
+}
+
+.pipeline-action-dialog .pipeline-action-heading p {
+  color: var(--muted, #526275) !important;
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+  margin: 5px 0 0 !important;
+}
+
+.pipeline-action-dialog .pipeline-action-summary {
+  background: var(--raised, #f5f8fb) !important;
+  border: 1px solid var(--border, #d8e1eb) !important;
+  border-radius: 8px !important;
+  margin: 0 24px 18px !important;
+}
+
+.pipeline-action-dialog .pipeline-action-row {
+  grid-template-columns: 76px minmax(0, 1fr) !important;
+  min-height: 40px !important;
+  padding: 8px 14px !important;
+}
+
+.pipeline-action-dialog .pipeline-action-dest-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pipeline-action-dialog .action-dest-pill {
+  background: var(--surface-solid, #ffffff);
+  border: 1px solid var(--border, #d8e1eb);
+  border-radius: 4px;
+  color: var(--text, #0f172a);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+}
+
+.pipeline-action-dialog .pipeline-action-actions {
+  padding: 12px 24px !important;
+}
+
+
+/* Fix: Full-width align inside .dashboard-resource-card & dark sidebar-footer on slate skin */
+.console-app .dashboard-resource-card {
+  align-items: stretch !important;
+}
+
+.console-app .hw-card-top,
+.console-app .hw-card-visual,
+.console-app .hw-card-specs {
+  width: 100% !important;
+}
+
+.console-app[data-sakura-skin="slate"] .sidebar-footer,
+.console-app[data-sakura-skin="slate"] .device-online {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+  color: #e2e8f0 !important;
+}
+
+.console-app[data-sakura-skin="slate"] .sidebar-machine-status {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+  color: #e2e8f0 !important;
+}
+.console-app[data-sakura-skin="slate"] .sidebar-machine-status span {
+  color: #f1f5f9 !important;
+}
+.console-app[data-sakura-skin="slate"] .sidebar-machine-status small {
+  color: #64748b !important;
+}
+
+
+/* ==========================================================================
+   v6.6: Grafana Gauge Dashboard + Full-Row Network/Processes + Compact Pipeline Cards
+   ========================================================================== */
+
+/* 1. Hardware View Switcher (仪表盘视图 / 卡片视图) */
+.console-app .dashboard-hardware-deck .panel-head-actions {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+}
+
+.console-app .hw-view-switcher {
+  align-items: center;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+}
+
+.console-app .hw-view-btn {
+  align-items: center;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 5px !important;
+  box-shadow: none !important;
+  color: var(--muted) !important;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  gap: 5px;
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 10px !important;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.console-app .hw-view-btn svg {
+  height: 13.5px;
+  width: 13.5px;
+}
+
+.console-app .hw-view-btn:hover {
+  color: var(--text) !important;
+}
+
+.console-app .hw-view-btn.is-active {
+  background: var(--surface-solid) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08) !important;
+  color: var(--accent) !important;
+}
+
+/* 2. Grafana Gauge Grid Mode vs 3x2 Card Mode */
+.console-app #dashboardResources.dashboard-resource-grid.is-gauge-mode {
+  display: grid !important;
+  gap: 12px !important;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+}
+
+.console-app #dashboardResources.dashboard-resource-grid.is-card-mode {
+  display: grid !important;
+  gap: 12px !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+.console-app .grafana-gauge-card {
+  align-items: stretch !important;
+  background: var(--surface-solid) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-between;
+  overflow: hidden;
+  padding: 11px 12px 10px !important;
+  position: relative;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.console-app .grafana-gauge-card::before {
+  background: var(--gauge-color, var(--resource-accent, #10b981));
+  content: "";
+  height: 2.5px;
+  left: 0;
+  opacity: 0.9;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+
+.console-app .grafana-gauge-card:hover {
+  border-color: color-mix(in srgb, var(--gauge-color, #10b981) 45%, var(--border)) !important;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.06) !important;
+}
+
+.console-app .grafana-card-head {
+  width: 100%;
+}
+
+.console-app .grafana-head-title {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.console-app .grafana-head-icon {
+  align-items: center;
+  background: color-mix(in srgb, var(--resource-accent, #0f6d82) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--resource-accent, #0f6d82) 24%, transparent);
+  border-radius: 6px;
+  color: var(--resource-accent, #0f6d82);
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 28px;
+  justify-content: center;
+  width: 28px;
+}
+
+.console-app .grafana-head-icon svg {
+  height: 14px;
+  width: 14px;
+}
+
+.console-app .grafana-head-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.console-app .grafana-head-row {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.console-app .grafana-head-row strong {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-app .grafana-state-pill {
+  align-items: center;
+  background: color-mix(in srgb, var(--gauge-color, #10b981) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--gauge-color, #10b981) 28%, transparent);
+  border-radius: 999px;
+  color: var(--gauge-color, #10b981);
+  display: inline-flex;
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 600;
+  gap: 4px;
+  padding: 1px 6px;
+}
+
+.console-app .grafana-state-pill i {
+  background: currentColor;
+  border-radius: 50%;
+  height: 5px;
+  width: 5px;
+}
+
+.console-app .grafana-head-text small {
+  color: var(--muted);
+  display: block;
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-app .grafana-dial-stage {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  margin: 2px 0 0;
+  width: 100%;
+}
+
+.console-app .grafana-gauge-svg {
+  display: block;
+  height: auto;
+  max-width: 188px;
+  overflow: visible;
+  width: 100%;
+}
+
+.console-app .grafana-thresh-arc {
+  fill: none;
+  stroke-linecap: butt;
+  stroke-width: 3.5;
+}
+
+.console-app .grafana-thresh-arc.is-ok {
+  stroke: #10b981;
+  opacity: 0.72;
+}
+
+.console-app .grafana-thresh-arc.is-warn {
+  stroke: #f59e0b;
+  opacity: 0.75;
+}
+
+.console-app .grafana-thresh-arc.is-crit {
+  stroke: #ef4444;
+  opacity: 0.78;
+}
+
+.console-app .grafana-main-track {
+  fill: none;
+  stroke: var(--rule, #e2e8f0);
+  stroke-linecap: round;
+  stroke-width: 11.5;
+}
+
+.console-app[data-theme="night"] .grafana-main-track,
+.console-app[data-sakura-skin="night"] .grafana-main-track {
+  stroke: rgba(255, 255, 255, 0.09);
+}
+
+.console-app .grafana-main-arc {
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: 11.5;
+  transition: d 0.3s ease;
+}
+
+.console-app .grafana-gauge-tick {
+  stroke: var(--control, #cbd5e1);
+  stroke-width: 1;
+}
+
+.console-app .grafana-gauge-tick.is-major {
+  stroke: var(--muted, #64748b);
+  stroke-width: 1.5;
+}
+
+.console-app .grafana-needle-dot {
+  fill: var(--surface-solid, #ffffff);
+  stroke-width: 2.2;
+}
+
+.console-app .grafana-scale-text {
+  fill: var(--muted, #64748b);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 9.5px;
+  font-weight: 500;
+  text-anchor: middle;
+}
+
+.console-app .grafana-value-text {
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 27px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  text-anchor: middle;
+}
+
+.console-app .grafana-badge-text {
+  fill: var(--muted, #64748b);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+
+.console-app .grafana-sparkline-strip {
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  height: 30px;
+  margin: 4px 0 6px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.console-app .grafana-sparkline-strip .hw-sparkline-canvas {
+  display: block;
+  height: 30px;
+  width: 100%;
+}
+
+.console-app .grafana-gauge-specs {
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 6px;
+  width: 100%;
+}
+
+.console-app .grafana-spec-item {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.console-app .grafana-spec-item span {
+  color: var(--muted);
+  flex-shrink: 0;
+  font-size: 10.5px;
+}
+
+.console-app .grafana-spec-item strong {
+  color: var(--text);
+  font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 3. Overview Full-Row Network Throughput & Full-Row Top Processes */
+.console-app .dashboard-bottom-split.is-single-column {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 14px !important;
+  grid-template-columns: 1fr !important;
+}
+
+.console-app .dashboard-bottom-split.is-single-column > section {
+  margin: 0 !important;
+  width: 100% !important;
+}
+
+.console-app .dashboard-network-panel .dashboard-network-layout {
+  display: block !important;
+  grid-template-columns: 1fr !important;
+  margin-top: 10px !important;
+  width: 100% !important;
+}
+
+.console-app .dashboard-network-panel .dashboard-network-chart-wrap {
+  padding: 8px 10px !important;
+  width: 100% !important;
+}
+
+.console-app .dashboard-network-panel .dashboard-network-chart-wrap canvas {
+  height: 210px !important;
+  width: 100% !important;
+}
+
+/* 4. Compact High-Craft Pipeline Task Cards in 推流分发 (#pipelineCards) */
+.console-app #pipelineCards.pipeline-card-grid {
+  display: grid !important;
+  gap: 12px !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card {
+  background: var(--surface-solid) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 9px !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  grid-template-columns: 1fr !important;
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.console-app #pipelineCards .pipeline-task-card.running {
+  border-color: color-mix(in srgb, var(--positive, #10b981) 65%, var(--border)) !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card:hover {
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.07) !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-preview {
+  aspect-ratio: 16 / 9;
+  border-bottom: 1px solid var(--border) !important;
+  border-right: 0 !important;
+  height: 146px !important;
+  max-height: 146px !important;
+  min-height: 146px !important;
+  width: 100% !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-preview-top {
+  padding: 6px 9px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-ch-code,
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-state,
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-output-count {
+  font-size: 10.5px !important;
+  min-height: 20px !important;
+  padding: 1px 7px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-monitor-placeholder svg {
+  height: 22px !important;
+  width: 22px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-monitor-placeholder strong {
+  font-size: 12px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-monitor-placeholder small {
+  font-size: 10.5px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-preview-meta {
+  font-size: 10.5px !important;
+  padding: 4px 9px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-rack {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px !important;
+  padding: 10px 12px 8px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-title-row {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-title-line {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-title-row h3 {
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  margin-right: 2px;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-tags {
+  gap: 4px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-tags span {
+  font-size: 10px !important;
+  padding: 1px 5px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .program-refresh-button {
+  flex-shrink: 0;
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  width: 24px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .program-refresh-button svg {
+  height: 12px !important;
+  width: 12px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-signal-well {
+  border-radius: 6px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-signal-row {
+  gap: 6px !important;
+  grid-template-columns: 50px minmax(0, 1fr) !important;
+  min-height: 25px !important;
+  padding: 3px 8px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-signal-label {
+  font-size: 10.5px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-signal-val {
+  flex-wrap: nowrap !important;
+  gap: 5px !important;
+  overflow: hidden;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-signal-val strong {
+  font-size: 11px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-signal-val small {
+  font-size: 10.5px !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-input-badge {
+  flex-shrink: 0;
+  font-size: 10px !important;
+  padding: 1px 5px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-inline-jump {
+  flex-shrink: 0;
+  font-size: 10.5px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-destination-tag {
+  font-size: 10.5px !important;
+  min-height: 20px !important;
+  padding: 1px 6px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-destination-tag small {
+  font-size: 9.5px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-footer {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 7px !important;
+  padding: 8px 12px 10px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-live-metrics {
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  display: grid !important;
+  gap: 6px !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  padding: 5px 8px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-live-metrics > span {
+  padding-right: 4px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-live-metrics small {
+  font-size: 10px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-live-metrics strong {
+  font-size: 12px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions {
+  align-items: center;
+  display: flex !important;
+  gap: 5px !important;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions .pipeline-primary-control {
+  border-radius: 6px !important;
+  font-size: 12px !important;
+  gap: 5px !important;
+  height: 28px !important;
+  margin-right: auto;
+  min-height: 28px !important;
+  padding: 0 10px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions .pipeline-primary-control svg {
+  height: 12.5px !important;
+  width: 12.5px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions .icon-button {
+  border-radius: 6px !important;
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 !important;
+  width: 28px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions .icon-button svg {
+  height: 13px !important;
+  width: 13px !important;
+}
+
+@media (max-width: 1440px) {
+  .console-app #dashboardResources.dashboard-resource-grid.is-gauge-mode {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+  .console-app #pipelineCards.pipeline-card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 1080px) {
+  .console-app #dashboardResources.dashboard-resource-grid.is-gauge-mode,
+  .console-app #dashboardResources.dashboard-resource-grid.is-card-mode,
+  .console-app #pipelineCards.pipeline-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+/* v6.6 Polish: Clean Gauge Scale & Compact 4-Column Pipeline Card Proportions */
+.console-app .grafana-gauge-svg {
+  max-width: 174px !important;
+}
+.console-app .grafana-sparkline-strip {
+  height: 26px !important;
+  margin: 2px 0 5px !important;
+}
+.console-app .grafana-sparkline-strip .hw-sparkline-canvas {
+  height: 26px !important;
+}
+.console-app .dashboard-network-panel .dashboard-network-chart-wrap canvas {
+  height: 175px !important;
+}
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-preview {
+  height: 136px !important;
+  max-height: 136px !important;
+  min-height: 136px !important;
+}
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-output-count {
+  padding: 2px 8px !important;
+  white-space: nowrap !important;
+}
+
+
+/* ==========================================================================
+   v6.7: Modern PingFang / Noto Sans SC Typography System & 4-Preset Live Font Switcher
+   (Eliminates Courier New / 新宋体 NSimSun monospace fallback on Windows)
+   ========================================================================== */
+
+:root,
+html[data-font-preset="pingfang"],
+.console-app,
+.console-app[data-font-preset="pingfang"] {
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Segoe UI Variable Text", "Segoe UI Variable Display", "Noto Sans SC", "HarmonyOS Sans SC", "MiSans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-num: "SF Pro Display", "Segoe UI Variable Display", "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-code: "Cascadia Mono", "SFMono-Regular", Consolas, "PingFang SC", "Noto Sans SC", sans-serif;
+}
+
+/* Preset 2: Artifakt Geometric UI + PingFang/Noto Sans SC */
+html[data-font-preset="artifakt"],
+.console-app[data-font-preset="artifakt"] {
+  --font-sans: "Artifakt Element", "ArtifaktElement-Regular", "PingFang SC", "Noto Sans SC", sans-serif;
+  --font-num: "Artifakt Element", "ArtifaktElement-Medium", "PingFang SC", "Noto Sans SC", sans-serif;
+}
+
+/* Preset 3: Industrial DIN (Bahnschrift) Digital Readout + PingFang/Noto Sans SC */
+html[data-font-preset="din"],
+.console-app[data-font-preset="din"] {
+  --font-sans: "PingFang SC", "Noto Sans SC", "Segoe UI Variable Text", sans-serif;
+  --font-num: "Bahnschrift", "DIN Alternate", "DIN Pro", "PingFang SC", "Noto Sans SC", sans-serif;
+}
+
+/* Preset 4: Slim Airy DengXian (等线 / 华文细黑) + Segoe UI Variable */
+html[data-font-preset="dengxian"],
+.console-app[data-font-preset="dengxian"] {
+  --font-sans: "PingFang SC", "DengXian", "STXihei", "Segoe UI Variable Text", sans-serif;
+  --font-num: "Segoe UI Variable Display", "DengXian", "PingFang SC", sans-serif;
+}
+
+body,
+.console-app,
+.console-app button,
+.console-app input,
+.console-app select,
+.console-app textarea {
+  font-family: var(--font-sans) !important;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Apply tabular --font-num to all numeric readouts, gauges, KPI values, and telemetry */
+.console-app #summaryCards .metric-card-value,
+.console-app .topbar-telemetry > span strong,
+.console-app .hw-card-reading .dashboard-resource-pct,
+.console-app .hw-spec-cell strong,
+.console-app .grafana-value-text,
+.console-app .grafana-scale-text,
+.console-app .grafana-spec-item strong,
+.console-app .dashboard-network-panel .dashboard-network-stats strong,
+.console-app .pipeline-card-live-metrics strong,
+.console-app .process-status-table td:nth-child(2),
+.console-app .process-status-table td:nth-child(4),
+.console-app .process-status-table td:nth-child(5),
+.console-app .process-status-table td:nth-child(6),
+.console-app .process-status-table td:nth-child(7) {
+  font-family: var(--font-num) !important;
+  font-variant-numeric: tabular-nums !important;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Keep table headers in clean sans-serif instead of monospace SimSun */
+.console-app .process-status-table th {
+  font-family: var(--font-sans) !important;
+  font-weight: 600 !important;
+}
+
+.console-app code,
+.console-app pre,
+.console-app .endpoint-spec-row > code,
+.console-app .entity-joined-url code {
+  font-family: var(--font-code) !important;
+}
+
+/* Font Switcher UI in Overview Header */
+.console-app .hw-font-switcher {
+  align-items: center;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px 4px;
+}
+
+.console-app .hw-switcher-label {
+  align-items: center;
+  color: var(--muted);
+  display: inline-flex;
+  font-size: 11.5px;
+  font-weight: 600;
+  gap: 4px;
+  padding: 0 6px 0 4px;
+  border-right: 1px solid var(--border);
+  margin-right: 2px;
+}
+
+.console-app .hw-switcher-label svg {
+  height: 13px;
+  width: 13px;
+}
+
+.console-app .hw-font-btn {
+  align-items: center;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 5px !important;
+  box-shadow: none !important;
+  color: var(--muted) !important;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 8px !important;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.console-app .hw-font-btn:hover {
+  color: var(--text) !important;
+}
+
+.console-app .hw-font-btn.is-active {
+  background: var(--surface-solid) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08) !important;
+  color: var(--accent) !important;
+}
+
+
+/* ==========================================================================
+   v6.8: Cloud Cluster Donut Ring Gauges (with 已用 / 总量 / 剩余 / 状态)
+   + Deep Space Night (深空暗夜) Navy-Teal Color Scheme
+   ========================================================================== */
+
+/* 1. Donut Ring Gauge Card (总览仪表盘视图) */
+.console-app .grafana-gauge-card.is-ring-gauge {
+  background: var(--surface-solid) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 6px !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-between !important;
+  padding: 13px 15px 12px !important;
+  position: relative;
+}
+
+.console-app .grafana-gauge-card.is-ring-gauge::before {
+  display: none !important;
+}
+
+.console-app .grafana-gauge-card.is-ring-gauge .grafana-card-head {
+  margin-bottom: 4px;
+}
+
+.console-app .grafana-gauge-card.is-ring-gauge .grafana-head-title {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.console-app .grafana-gauge-card.is-ring-gauge .grafana-head-bar {
+  background: var(--gauge-color, #29b6f6);
+  border-radius: 2px;
+  display: inline-block;
+  flex-shrink: 0;
+  height: 13px;
+  width: 3px;
+}
+
+.console-app .grafana-gauge-card.is-ring-gauge .grafana-head-row {
+  align-items: baseline;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.console-app .grafana-gauge-card.is-ring-gauge .grafana-head-row strong {
+  color: var(--text);
+  flex-shrink: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.console-app .grafana-gauge-card.is-ring-gauge .grafana-head-row small {
+  color: var(--muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-app .grafana-gauge-card.is-ring-gauge .grafana-dial-stage {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  margin: 6px 0 10px;
+  padding: 2px 0;
+}
+
+.console-app .grafana-gauge-svg.is-ring-svg {
+  display: block;
+  height: 148px !important;
+  max-width: 148px !important;
+  width: 148px !important;
+}
+
+.console-app .grafana-ring-track {
+  fill: none;
+  stroke: #e2e8f0;
+  stroke-width: 11;
+}
+
+.console-app .grafana-ring-arc {
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: 11;
+  transition: stroke-dasharray 0.35s ease;
+}
+
+.console-app .grafana-gauge-svg.is-ring-svg .grafana-value-text {
+  font-family: var(--font-num) !important;
+  font-size: 26px !important;
+  font-variant-numeric: tabular-nums !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em;
+  text-anchor: middle;
+}
+
+.console-app .grafana-gauge-svg.is-ring-svg .grafana-badge-text {
+  fill: var(--text);
+  font-family: var(--font-sans) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  text-anchor: middle;
+}
+
+.console-app .grafana-gauge-svg.is-ring-svg .grafana-sub-text {
+  fill: var(--muted);
+  font-family: var(--font-sans) !important;
+  font-size: 10.5px !important;
+  font-weight: 500 !important;
+  text-anchor: middle;
+}
+
+.console-app .grafana-gauge-card.is-ring-gauge .grafana-gauge-specs {
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 9px;
+}
+
+.console-app .grafana-gauge-card.is-ring-gauge .grafana-spec-item {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  line-height: 1.35;
+}
+
+.console-app .grafana-gauge-card.is-ring-gauge .grafana-spec-item span {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.console-app .grafana-gauge-card.is-ring-gauge .grafana-spec-item strong {
+  color: var(--text);
+  font-family: var(--font-num) !important;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums !important;
+  font-weight: 600;
+}
+
+.console-app .grafana-gauge-card.is-ring-gauge .grafana-spec-item strong.is-status {
+  color: #0ea5e9;
+  font-family: var(--font-sans) !important;
+}
+
+.console-app .grafana-gauge-card.is-ring-gauge .grafana-spec-item strong.is-status.is-warm {
+  color: #f59e0b;
+}
+
+.console-app .grafana-gauge-card.is-ring-gauge .grafana-spec-item strong.is-status.is-high {
+  color: #ef4444;
+}
+
+/* 2. Deep Space Night (深空暗夜) — Deep Ocean Navy-Teal Palette matching reference image */
+.console-app[data-theme="night"],
+.console-app[data-sakura-skin="night"] {
+  --ground: #061320 !important;
+  --surface: #0b1c2c !important;
+  --surface-solid: #0d2134 !important;
+  --raised: #112940 !important;
+  --active: #15334f !important;
+  --border: #173753 !important;
+  --rule: #122c44 !important;
+  --control: #1f496d !important;
+  --text: #e6f4ff !important;
+  --muted: #7fa3c4 !important;
+  --faint: #587b9c !important;
+  --primary: #e6f4ff !important;
+  --accent: #29b6f6 !important;
+  --positive: #26d07c !important;
+  --negative: #f45b69 !important;
+  --warning: #f5a623 !important;
+
+  --ui-canvas: #061320 !important;
+  --ui-surface: #0b1c2c !important;
+  --ui-surface-2: #0f2437 !important;
+  --ui-surface-3: #142f47 !important;
+  --ui-line: #173753 !important;
+  --ui-line-soft: #122c44 !important;
+  --ui-ink: #e6f4ff !important;
+  --ui-ink-2: #b8d4ec !important;
+  --ui-muted: #7fa3c4 !important;
+  --ui-signal: #29b6f6 !important;
+  --ui-signal-dark: #4fc3f7 !important;
+  --ui-signal-soft: rgba(41, 182, 246, 0.16) !important;
+  --ui-chart-surface: #0b1c2c !important;
+  --ui-chart-grid: rgba(56, 139, 201, 0.15) !important;
+  --ui-chart-axis: rgba(94, 168, 224, 0.35) !important;
+  --ui-chart-label: #7fa3c4 !important;
+
+  background-color: #061320 !important;
+  background-image:
+    radial-gradient(circle at 18% 0%, rgba(18, 72, 118, 0.28) 0%, transparent 52%),
+    linear-gradient(180deg, #071625 0%, #05101b 100%) !important;
+}
+
+/* Deep Space Night Sidebar & Active Menu Gradient (Left Cyan Bar + Teal-Blue Horizontal Fade) */
+.console-app[data-theme="night"] .sidebar,
+.console-app[data-sakura-skin="night"] .sidebar {
+  background: #071726 !important;
+  border-right: 1px solid #132e46 !important;
+}
+
+.console-app[data-theme="night"] .brand,
+.console-app[data-sakura-skin="night"] .brand {
+  border-bottom-color: #122c44 !important;
+}
+
+.console-app[data-theme="night"] .nav button,
+.console-app[data-sakura-skin="night"] .nav button {
+  border-radius: 4px !important;
+  color: #8ab0d0 !important;
+}
+
+.console-app[data-theme="night"] .nav button:hover,
+.console-app[data-sakura-skin="night"] .nav button:hover {
+  background: rgba(41, 182, 246, 0.1) !important;
+  color: #e6f4ff !important;
+}
+
+.console-app[data-theme="night"] .nav button.active,
+.console-app[data-sakura-skin="night"] .nav button.active {
+  background: linear-gradient(90deg, rgba(14, 116, 168, 0.48) 0%, rgba(14, 116, 168, 0.08) 100%) !important;
+  color: #38bdf8 !important;
+}
+
+.console-app[data-theme="night"] .nav button.active svg,
+.console-app[data-sakura-skin="night"] .nav button.active svg {
+  color: #38bdf8 !important;
+}
+
+.console-app[data-theme="night"] .nav button.active::before,
+.console-app[data-sakura-skin="night"] .nav button.active::before {
+  background: #29b6f6 !important;
+  box-shadow: 0 0 8px rgba(41, 182, 246, 0.65) !important;
+  width: 3px !important;
+}
+
+.console-app[data-theme="night"] .sidebar-footer,
+.console-app[data-sakura-skin="night"] .sidebar-footer,
+.console-app[data-theme="night"] .device-online,
+.console-app[data-sakura-skin="night"] .device-online {
+  background: #091c2e !important;
+  border-color: #14324c !important;
+}
+
+/* Deep Space Night Topbar & Panels */
+.console-app[data-theme="night"] .console-topbar,
+.console-app[data-sakura-skin="night"] .console-topbar {
+  background: rgba(8, 24, 39, 0.94) !important;
+  border-bottom: 1px solid #14324c !important;
+}
+
+.console-app[data-theme="night"] .dashboard-command-head,
+.console-app[data-sakura-skin="night"] .dashboard-command-head,
+.console-app[data-theme="night"] .panel,
+.console-app[data-sakura-skin="night"] .panel,
+.console-app[data-theme="night"] .dashboard-process-panel,
+.console-app[data-sakura-skin="night"] .dashboard-process-panel {
+  background: #0b1c2c !important;
+  border: 1px solid #163652 !important;
+  box-shadow: inset 0 1px 0 rgba(79, 195, 247, 0.06), 0 8px 24px rgba(2, 8, 16, 0.35) !important;
+}
+
+/* Deep Space Night Top KPI Cards (Individual Dark Navy-Teal Boxes like Reference) */
+.console-app[data-theme="night"] #summaryCards.summary-grid,
+.console-app[data-sakura-skin="night"] #summaryCards.summary-grid {
+  background: transparent !important;
+  border: 0 !important;
+  gap: 10px !important;
+}
+
+.console-app[data-theme="night"] #summaryCards .metric-card,
+.console-app[data-sakura-skin="night"] #summaryCards .metric-card {
+  background: linear-gradient(180deg, #0e2438 0%, #0a1b2b 100%) !important;
+  border: 1px solid #183b59 !important;
+  border-radius: 5px !important;
+  box-shadow: inset 0 0 18px rgba(41, 182, 246, 0.04) !important;
+}
+
+.console-app[data-theme="night"] #summaryCards .metric-card:hover,
+.console-app[data-sakura-skin="night"] #summaryCards .metric-card:hover {
+  background: linear-gradient(180deg, #122c44 0%, #0d2235 100%) !important;
+  border-color: #2980b9 !important;
+}
+
+.console-app[data-theme="night"] #summaryCards .metric-card-value,
+.console-app[data-sakura-skin="night"] #summaryCards .metric-card-value {
+  color: #38bdf8 !important;
+}
+
+.console-app[data-theme="night"] #summaryCards .metric-card.is-lead .metric-card-value,
+.console-app[data-sakura-skin="night"] #summaryCards .metric-card.is-lead .metric-card-value {
+  color: #26d07c !important;
+}
+
+/* Deep Space Night Donut Ring Gauge Cards */
+.console-app[data-theme="night"] .grafana-gauge-card.is-ring-gauge,
+.console-app[data-sakura-skin="night"] .grafana-gauge-card.is-ring-gauge,
+.console-app[data-theme="night"] .dashboard-resource-card,
+.console-app[data-sakura-skin="night"] .dashboard-resource-card {
+  background: linear-gradient(180deg, #0d2235 0%, #0a1a29 100%) !important;
+  border: 1px solid #173854 !important;
+  box-shadow: inset 0 1px 0 rgba(56, 189, 248, 0.06) !important;
+}
+
+.console-app[data-theme="night"] .grafana-gauge-card.is-ring-gauge:hover,
+.console-app[data-sakura-skin="night"] .grafana-gauge-card.is-ring-gauge:hover {
+  border-color: color-mix(in srgb, var(--gauge-color, #29b6f6) 55%, #173854) !important;
+}
+
+.console-app[data-theme="night"] .grafana-ring-track,
+.console-app[data-sakura-skin="night"] .grafana-ring-track {
+  stroke: #1b354c !important;
+}
+
+.console-app[data-theme="night"] .grafana-gauge-svg.is-ring-svg .grafana-badge-text,
+.console-app[data-sakura-skin="night"] .grafana-gauge-svg.is-ring-svg .grafana-badge-text {
+  fill: #cbe4f9 !important;
+}
+
+.console-app[data-theme="night"] .grafana-gauge-svg.is-ring-svg .grafana-sub-text,
+.console-app[data-sakura-skin="night"] .grafana-gauge-svg.is-ring-svg .grafana-sub-text {
+  fill: #7296b8 !important;
+}
+
+.console-app[data-theme="night"] .grafana-gauge-card.is-ring-gauge .grafana-spec-item span,
+.console-app[data-sakura-skin="night"] .grafana-gauge-card.is-ring-gauge .grafana-spec-item span {
+  color: #7095b8 !important;
+}
+
+.console-app[data-theme="night"] .grafana-gauge-card.is-ring-gauge .grafana-spec-item strong,
+.console-app[data-sakura-skin="night"] .grafana-gauge-card.is-ring-gauge .grafana-spec-item strong {
+  color: #dceeff !important;
+}
+
+.console-app[data-theme="night"] .grafana-gauge-card.is-ring-gauge .grafana-spec-item strong.is-status,
+.console-app[data-sakura-skin="night"] .grafana-gauge-card.is-ring-gauge .grafana-spec-item strong.is-status {
+  color: #29b6f6 !important;
+}
+
+.console-app[data-theme="night"] .hw-view-switcher,
+.console-app[data-sakura-skin="night"] .hw-view-switcher {
+  background: #081726 !important;
+  border-color: #183a57 !important;
+}
+
+.console-app[data-theme="night"] .hw-view-btn.is-active,
+.console-app[data-sakura-skin="night"] .hw-view-btn.is-active {
+  background: #13324d !important;
+  color: #38bdf8 !important;
+}
+
+.console-app[data-theme="night"] .dashboard-network-panel .dashboard-network-chart-wrap,
+.console-app[data-sakura-skin="night"] .dashboard-network-panel .dashboard-network-chart-wrap,
+.console-app[data-theme="night"] .process-status-table-wrap,
+.console-app[data-sakura-skin="night"] .process-status-table-wrap {
+  background: #081827 !important;
+  border-color: #163652 !important;
+}
+
+.console-app[data-theme="night"] .process-status-table th,
+.console-app[data-sakura-skin="night"] .process-status-table th {
+  background: #0d2337 !important;
+  border-bottom-color: #173854 !important;
+  color: #8ab0d0 !important;
+}
+
+.console-app[data-theme="night"] .process-status-table td,
+.console-app[data-sakura-skin="night"] .process-status-table td {
+  border-bottom-color: #112a40 !important;
+  color: #dceeff !important;
+}
+
+.console-app[data-theme="night"] .process-status-table td:nth-child(4),
+.console-app[data-theme="night"] .process-status-table td:nth-child(5),
+.console-app[data-sakura-skin="night"] .process-status-table td:nth-child(4),
+.console-app[data-sakura-skin="night"] .process-status-table td:nth-child(5) {
+  background: transparent !important;
+}
+
+.console-app[data-theme="night"] .process-sort-control,
+.console-app[data-sakura-skin="night"] .process-sort-control {
+  background: #081726 !important;
+  border-color: #183a57 !important;
+}
+
+.console-app[data-theme="night"] .process-sort-control button.active,
+.console-app[data-sakura-skin="night"] .process-sort-control button.active {
+  background: #13324d !important;
+  color: #38bdf8 !important;
+}
+
+
+
+
+/* ==========================================================================
+   v9.2: Ultra-Compact Flanked 3×2 Cloud Cluster Donut Ring Gauges & V1 Default Theme
+   - Smooth Thick Donut Ring Gauge placed in the center
+   - Left & Right Flanked Data Wings: Left (已用 / 总量), Right (剩余 / 状态)
+   - Dramatically reduces vertical card height so 2 rows are sleek, compact, and airy
+   - V1 Cloud Periwinkle set as default (`slate`) while preserving all 6 switchable themes in SCHEME TOOL (`slate`, `night`, `reze`, `fuji`, `sunset`, `sakura`)
+   ========================================================================== */
+
+/* 1. Breathing Page Layout & Section Rhythm */
+.console-app .content {
+  padding: 16px clamp(20px, 2.2vw, 32px) 32px !important;
+}
+
+.console-app #view-dashboard.view.active {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 14px !important;
+}
+
+/* 2. Command Header & Pill Action Buttons */
+.console-app #view-dashboard .dashboard-command-head {
+  align-items: center !important;
+  border-radius: 18px !important;
+  margin: 0 !important;
+  padding: 13px 22px !important;
+}
+
+.console-app #view-dashboard .command-head-row {
+  align-items: center !important;
+  display: flex !important;
+  gap: 12px !important;
+}
+
+.console-app #view-dashboard .command-head-row h1 {
+  font-family: var(--font-sans) !important;
+  font-size: 20px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em !important;
+  margin: 0 !important;
+}
+
+.console-app #view-dashboard .command-health-pill {
+  align-items: center !important;
+  border-radius: 999px !important;
+  display: inline-flex !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  gap: 7px !important;
+  height: 26px !important;
+  padding: 0 12px !important;
+}
+
+.console-app #view-dashboard .dashboard-actions {
+  align-items: center !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 9px !important;
+}
+
+.console-app #view-dashboard .dashboard-actions button.jump,
+.console-app #view-dashboard .panel-head-actions button.jump {
+  align-items: center !important;
+  border-radius: 999px !important;
+  display: inline-flex !important;
+  font-family: var(--font-sans) !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  gap: 6px !important;
+  height: 33px !important;
+  padding: 0 15px !important;
+  transition: all 0.2s cubic-bezier(0.2, 0, 0.38, 0.9) !important;
+}
+
+/* 3. Top 5 Breathing KPI Cards */
+.console-app #view-dashboard #summaryCards.summary-grid {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  display: grid !important;
+  gap: 14px !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  margin: 0 !important;
+  overflow: visible !important;
+  padding: 0 !important;
+}
+
+.console-app #view-dashboard #summaryCards .metric-card {
+  border-radius: 17px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+  justify-content: space-between !important;
+  min-height: 94px !important;
+  padding: 14px 18px !important;
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease !important;
+}
+
+.console-app #view-dashboard #summaryCards .metric-card::before,
+.console-app #view-dashboard #summaryCards .metric-card::after {
+  display: none !important;
+}
+
+.console-app #view-dashboard #summaryCards .metric-card:hover {
+  transform: translateY(-2px) !important;
+}
+
+.console-app #view-dashboard #summaryCards .metric-card-top {
+  align-items: center !important;
+  display: flex !important;
+  justify-content: space-between !important;
+  margin: 0 !important;
+}
+
+.console-app #view-dashboard #summaryCards .metric-card-top > span {
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+}
+
+.console-app #view-dashboard #summaryCards .metric-card-top > small {
+  border-radius: 999px !important;
+  font-family: var(--font-num) !important;
+  font-size: 11px !important;
+  font-variant-numeric: tabular-nums !important;
+  font-weight: 500 !important;
+  padding: 2px 9px !important;
+}
+
+.console-app #view-dashboard #summaryCards .metric-card-value {
+  align-items: baseline !important;
+  display: flex !important;
+  font-family: var(--font-num) !important;
+  font-size: 30px !important;
+  font-variant-numeric: tabular-nums lining-nums !important;
+  font-weight: 650 !important;
+  gap: 5px !important;
+  letter-spacing: -0.03em !important;
+  line-height: 1 !important;
+  margin: 0 !important;
+}
+
+.console-app #view-dashboard #summaryCards .metric-card-value .metric-unit {
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  opacity: 0.6 !important;
+}
+
+/* 4. Hardware & Encoder Load Deck — Sleek Flanked 3×2 Grid (Left Wing + Center Donut + Right Wing) */
+.console-app #view-dashboard .dashboard-hardware-deck {
+  border-radius: 20px !important;
+  margin: 0 !important;
+  padding: 15px 20px 18px !important;
+}
+
+.console-app #view-dashboard .dashboard-hardware-deck .panel-head {
+  align-items: center !important;
+  border-bottom: 0 !important;
+  margin-bottom: 12px !important;
+  padding: 0 !important;
+}
+
+.console-app #view-dashboard .dashboard-hardware-deck .panel-head > div > p {
+  display: none !important;
+}
+
+.console-app #view-dashboard .dashboard-hardware-deck .panel-head h2,
+.console-app #view-dashboard .dashboard-network-panel .dashboard-section-head h2,
+.console-app #view-dashboard .dashboard-process-panel .process-status-head h2 {
+  font-size: 15.5px !important;
+  font-weight: 650 !important;
+  letter-spacing: -0.01em !important;
+}
+
+.console-app #view-dashboard .hw-view-switcher,
+.console-app #view-dashboard .process-sort-control {
+  border-radius: 999px !important;
+  padding: 3px !important;
+}
+
+.console-app #view-dashboard .hw-view-btn,
+.console-app #view-dashboard .process-sort-control button {
+  border-radius: 999px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  padding: 0 13px !important;
+}
+
+.console-app #view-dashboard #dashboardResources.dashboard-resource-grid.is-gauge-mode {
+  background: transparent !important;
+  border: 0 !important;
+  display: grid !important;
+  gap: 14px !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  padding: 0 !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-ring-gauge {
+  border-radius: 16px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  justify-content: space-between !important;
+  padding: 13px 16px 14px !important;
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-ring-gauge:hover {
+  transform: translateY(-2px) !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-ring-gauge .grafana-card-head {
+  margin-bottom: 0 !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-ring-gauge .grafana-head-title {
+  align-items: center !important;
+  display: flex !important;
+  gap: 7px !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-ring-gauge .grafana-head-bar {
+  background: var(--gauge-color, #29b6f6) !important;
+  border-radius: 99px !important;
+  display: inline-block !important;
+  flex-shrink: 0 !important;
+  height: 12px !important;
+  width: 3px !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-ring-gauge .grafana-head-row {
+  align-items: center !important;
+  display: flex !important;
+  justify-content: space-between !important;
+  width: 100% !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-ring-gauge .grafana-head-row strong {
+  font-size: 13.5px !important;
+  font-weight: 650 !important;
+  letter-spacing: -0.01em !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-ring-gauge .grafana-head-row small {
+  border-radius: 999px !important;
+  font-family: var(--font-num) !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  padding: 2px 9px !important;
+}
+
+/* Flanked Horizontal Layout: [Left Wing]  [Donut Gauge]  [Right Wing] */
+.console-app #view-dashboard .grafana-gauge-card.is-flanked-ring .grafana-flank-body {
+  align-items: center !important;
+  display: grid !important;
+  gap: 10px !important;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) !important;
+  padding: 2px 0 0 !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-flanked-ring .grafana-spec-wing {
+  border-radius: 12px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+  justify-content: center !important;
+  min-width: 0 !important;
+  padding: 9px 12px !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-flanked-ring .grafana-spec-wing.is-left {
+  align-items: flex-start !important;
+  text-align: left !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-flanked-ring .grafana-spec-wing.is-right {
+  align-items: flex-end !important;
+  text-align: right !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-flanked-ring .grafana-wing-item {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+  min-width: 0 !important;
+  width: 100% !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-flanked-ring .grafana-wing-item span {
+  font-size: 11px !important;
+  font-weight: 450 !important;
+  line-height: 1.2 !important;
+  opacity: 0.78 !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-flanked-ring .grafana-wing-item strong {
+  font-family: var(--font-num) !important;
+  font-size: 12.5px !important;
+  font-variant-numeric: tabular-nums !important;
+  font-weight: 650 !important;
+  line-height: 1.25 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-flanked-ring .grafana-wing-item strong.is-status {
+  color: #0ea5e9 !important;
+  font-family: var(--font-sans) !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-flanked-ring .grafana-wing-item strong.is-status.is-warm {
+  color: #f59e0b !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-card.is-flanked-ring .grafana-wing-item strong.is-status.is-high {
+  color: #ef4444 !important;
+}
+
+/* Center 104px Smooth Thick Donut Ring */
+.console-app #view-dashboard .grafana-gauge-card.is-ring-gauge .grafana-dial-stage {
+  align-items: center !important;
+  display: flex !important;
+  justify-content: center !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-svg.is-ring-svg {
+  display: block !important;
+  height: 104px !important;
+  max-width: 104px !important;
+  width: 104px !important;
+}
+
+.console-app #view-dashboard .grafana-ring-track {
+  fill: none !important;
+  stroke-width: 13 !important;
+}
+
+.console-app #view-dashboard .grafana-ring-arc {
+  fill: none !important;
+  stroke-linecap: round !important;
+  stroke-width: 13 !important;
+  transition: stroke-dasharray 0.35s ease !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-svg.is-ring-svg .grafana-value-text {
+  font-family: var(--font-num) !important;
+  font-size: 27px !important;
+  font-variant-numeric: tabular-nums !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em !important;
+  text-anchor: middle !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-svg.is-ring-svg .grafana-badge-text {
+  font-family: var(--font-sans) !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  text-anchor: middle !important;
+}
+
+.console-app #view-dashboard .grafana-gauge-svg.is-ring-svg .grafana-sub-text {
+  font-family: var(--font-sans) !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  text-anchor: middle !important;
+}
+
+/* 5. Network & Process Panels — Breathing Rounded Containers */
+.console-app #view-dashboard .dashboard-bottom-split.is-single-column {
+  gap: 15px !important;
+}
+
+.console-app #view-dashboard .dashboard-network-panel,
+.console-app #view-dashboard .dashboard-process-panel {
+  border-radius: 20px !important;
+  overflow: hidden !important;
+  padding: 16px 22px 20px !important;
+}
+
+/* ==========================================================================
+   6. V1 Cloud Periwinkle Default Background ("slate") & Translucent Anime Wallpaper Support
+   - Default `data-sakura-skin="slate"` uses V1 Cloud Periwinkle atmospheric glow
+   - Other skins (`night`, `reze`, `fuji`, `sunset`, `sakura`) switch cleanly via SCHEME TOOL!
+   ========================================================================== */
+.console-app:not([data-theme="night"]):not([data-sakura-skin="night"]):not([data-sakura-skin="reze"]):not([data-sakura-skin="fuji"]):not([data-sakura-skin="sunset"]):not([data-sakura-skin="sakura"]),
+.console-app[data-sakura-skin="slate"]:not([data-theme="night"]) {
+  --ground: #eef3fc !important;
+  --surface: rgba(255, 255, 255, 0.92) !important;
+  --surface-solid: #ffffff !important;
+  --raised: #f4f7fe !important;
+  --active: #e8effd !important;
+  --border: #dfe8f8 !important;
+  --rule: #eaeffa !important;
+  --control: #c7d5ec !important;
+  --text: #0f172a !important;
+  --muted: #5b6e8c !important;
+  --faint: #64748b !important;
+  --accent: #2563eb !important;
+  --ui-chart-surface: #f8faff !important;
+  --ui-chart-grid: #e6edfa !important;
+  --ui-chart-label: #64748b !important;
+  background-color: #f1f5fd !important;
+  background-image:
+    radial-gradient(circle at 18% 10%, rgba(165, 180, 252, 0.34) 0%, transparent 44%),
+    radial-gradient(circle at 86% 14%, rgba(147, 197, 253, 0.36) 0%, transparent 46%),
+    radial-gradient(circle at 52% 58%, rgba(196, 181, 253, 0.22) 0%, transparent 54%),
+    linear-gradient(180deg, #eef3ff 0%, #f6f8fd 52%, #edf2fc 100%) !important;
+  background-attachment: fixed !important;
+}
+
+/* Daytime & Anime Skins: Frosted Periwinkle Hardware Deck + Pure White Floating Cards */
+.console-app:not([data-theme="night"]):not([data-sakura-skin="night"]) .console-topbar {
+  background: rgba(255, 255, 255, 0.82) !important;
+  backdrop-filter: blur(16px) !important;
+  border-bottom: 1px solid rgba(219, 228, 246, 0.85) !important;
+}
+
+.console-app:not([data-theme="night"]):not([data-sakura-skin="night"]) #view-dashboard .dashboard-command-head,
+.console-app:not([data-theme="night"]):not([data-sakura-skin="night"]) #view-dashboard .dashboard-network-panel,
+.console-app:not([data-theme="night"]):not([data-sakura-skin="night"]) #view-dashboard .dashboard-process-panel {
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(18px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.96) !important;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 16px 38px -14px rgba(59, 92, 168, 0.1),
+    0 4px 12px -2px rgba(30, 58, 138, 0.04) !important;
+}
+
+.console-app:not([data-theme="night"]):not([data-sakura-skin="night"]) #view-dashboard .dashboard-hardware-deck {
+  background:
+    radial-gradient(circle at 88% 12%, rgba(147, 197, 253, 0.32) 0%, transparent 48%),
+    radial-gradient(circle at 12% 85%, rgba(199, 210, 254, 0.28) 0%, transparent 50%),
+    linear-gradient(145deg, rgba(233, 240, 254, 0.82) 0%, rgba(242, 246, 255, 0.88) 100%) !important;
+  backdrop-filter: blur(20px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.95) !important;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 18px 44px -16px rgba(59, 92, 168, 0.12),
+    0 4px 14px rgba(59, 92, 168, 0.05) !important;
+}
+
+.console-app:not([data-theme="night"]):not([data-sakura-skin="night"]) #view-dashboard #summaryCards .metric-card,
+.console-app:not([data-theme="night"]):not([data-sakura-skin="night"]) #view-dashboard .grafana-gauge-card.is-ring-gauge {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(252, 253, 255, 0.94) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.98) !important;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 12px 30px -10px rgba(45, 76, 145, 0.11),
+    0 3px 10px -2px rgba(30, 58, 138, 0.04) !important;
+}
+
+.console-app:not([data-theme="night"]):not([data-sakura-skin="night"]) #view-dashboard #summaryCards .metric-card:hover,
+.console-app:not([data-theme="night"]):not([data-sakura-skin="night"]) #view-dashboard .grafana-gauge-card.is-ring-gauge:hover {
+  border-color: rgba(147, 197, 253, 0.9) !important;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 20px 40px -12px rgba(59, 130, 246, 0.18),
+    0 6px 16px -4px rgba(59, 130, 246, 0.08) !important;
+}
+
+.console-app:not([data-theme="night"]):not([data-sakura-skin="night"]) #view-dashboard #summaryCards .metric-card-top > small,
+.console-app:not([data-theme="night"]):not([data-sakura-skin="night"]) #view-dashboard .grafana-gauge-card.is-ring-gauge .grafana-head-row small {
+  background: #f1f5fe !important;
+  color: #4f6384 !important;
+}
+
+.console-app:not([data-theme="night"]):not([data-sakura-skin="night"]) #view-dashboard .grafana-ring-track {
+  stroke: #e6eefc !important;
+}
+
+.console-app:not([data-theme="night"]):not([data-sakura-skin="night"]) #view-dashboard .grafana-gauge-card.is-flanked-ring .grafana-spec-wing {
+  background: #f6f9ff !important;
+  border: 1px solid #e9f0fc !important;
+}
+
+/* Deep Space Night (`night`) Donut Track & Specs Wings */
+.console-app[data-theme="night"] #view-dashboard .grafana-ring-track,
+.console-app[data-sakura-skin="night"] #view-dashboard .grafana-ring-track {
+  stroke: #17344f !important;
+}
+
+.console-app[data-theme="night"] #view-dashboard .grafana-gauge-card.is-ring-gauge,
+.console-app[data-sakura-skin="night"] #view-dashboard .grafana-gauge-card.is-ring-gauge {
+  background: linear-gradient(180deg, #0e2438 0%, #091a2a 100%) !important;
+  border: 1px solid #183b59 !important;
+  box-shadow: inset 0 1px 0 rgba(79, 195, 247, 0.08), 0 12px 28px -10px rgba(2, 8, 16, 0.5) !important;
+}
+
+.console-app[data-theme="night"] #view-dashboard .grafana-gauge-card.is-ring-gauge .grafana-head-row small,
+.console-app[data-sakura-skin="night"] #view-dashboard .grafana-gauge-card.is-ring-gauge .grafana-head-row small,
+.console-app[data-theme="night"] #view-dashboard #summaryCards .metric-card-top > small,
+.console-app[data-sakura-skin="night"] #view-dashboard #summaryCards .metric-card-top > small {
+  background: rgba(24, 59, 89, 0.55) !important;
+  color: #8ab0d0 !important;
+}
+
+.console-app[data-theme="night"] #view-dashboard .grafana-gauge-card.is-flanked-ring .grafana-spec-wing,
+.console-app[data-sakura-skin="night"] #view-dashboard .grafana-gauge-card.is-flanked-ring .grafana-spec-wing {
+  background: rgba(7, 20, 34, 0.55) !important;
+  border: 1px solid rgba(25, 62, 94, 0.75) !important;
+}
+
+
+/* ==========================================================================
+   v9.3: 1:1 Reference Distribution Cards + Unified V1 Cloud Periwinkle Secondary Modals
+   ========================================================================== */
+
+/* 1. Distribution Pipeline Cards — Exact Proportion & Layout from User Reference Image 1 */
+.console-app #pipelineCards.pipeline-card-grid {
+  display: grid !important;
+  gap: 16px !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+
+@media (max-width: 1480px) {
+  .console-app #pipelineCards.pipeline-card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 1120px) {
+  .console-app #pipelineCards.pipeline-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 720px) {
+  .console-app #pipelineCards.pipeline-card-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+.console-app #pipelineCards .pipeline-task-card {
+  background: var(--surface-solid, #ffffff) !important;
+  border: 1px solid var(--border, #dfe8f8) !important;
+  border-radius: 12px !important;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 8px 22px -10px rgba(45, 76, 145, 0.1),
+    0 2px 6px rgba(16, 34, 45, 0.05) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  grid-template-columns: none !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card:hover {
+  border-color: rgba(147, 197, 253, 0.88) !important;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 14px 30px -10px rgba(59, 130, 246, 0.15),
+    0 4px 12px rgba(15, 23, 42, 0.06) !important;
+}
+
+/* 16 : 8.7 Preview Monitor Box */
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-preview {
+  aspect-ratio: 16 / 8.7 !important;
+  background: #071828 !important;
+  background-image: none !important;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
+  border-right: 0 !important;
+  color: #eef8ff !important;
+  height: auto !important;
+  max-height: none !important;
+  min-height: 176px !important;
+  overflow: hidden !important;
+  position: relative !important;
+  width: 100% !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-preview-top {
+  align-items: center !important;
+  display: flex !important;
+  gap: 10px !important;
+  justify-content: space-between !important;
+  left: 12px !important;
+  padding: 0 !important;
+  position: absolute !important;
+  right: 12px !important;
+  top: 11px !important;
+  z-index: 2 !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-state,
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-output-count {
+  align-items: center !important;
+  background: rgba(3, 12, 22, 0.76) !important;
+  backdrop-filter: blur(6px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 6px !important;
+  color: #dbe9f3 !important;
+  display: inline-flex !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  gap: 6px !important;
+  min-height: 27px !important;
+  padding: 5px 9px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-preview-meta {
+  align-items: center !important;
+  background: rgba(3, 12, 22, 0.76) !important;
+  backdrop-filter: blur(6px) !important;
+  bottom: 0 !important;
+  color: #dbe9f3 !important;
+  display: flex !important;
+  font-size: 10.5px !important;
+  gap: 10px !important;
+  justify-content: space-between !important;
+  left: 0 !important;
+  min-height: 32px !important;
+  padding: 6px 12px !important;
+  position: absolute !important;
+  right: 0 !important;
+  z-index: 2 !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-preview-meta span:last-child {
+  background: rgba(255, 255, 255, 0.1) !important;
+  border-radius: 4px !important;
+  color: #eef8ff !important;
+  flex-shrink: 0 !important;
+  font-size: 10px !important;
+  padding: 2px 6px !important;
+}
+
+/* Card Body — Stacked Title, Subtitle, Config Tags, Destination Pills, and Current Program */
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-body {
+  display: grid !important;
+  gap: 11px !important;
+  padding: 15px 16px 13px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-title-row {
+  align-items: flex-start !important;
+  display: flex !important;
+  gap: 10px !important;
+  justify-content: space-between !important;
+  min-width: 0 !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-title-row > div {
+  min-width: 0 !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-title-row h3 {
+  color: var(--text, #0f172a) !important;
+  font-size: 17px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.01em !important;
+  line-height: 1.3 !important;
+  margin: 0 !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-title-row p {
+  color: var(--muted, #5b6e8c) !important;
+  font-family: var(--font-num) !important;
+  font-size: 11.5px !important;
+  line-height: 1.45 !important;
+  margin: 4px 0 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .program-refresh-button {
+  border-radius: 8px !important;
+  flex-shrink: 0 !important;
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 !important;
+  width: 32px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .program-refresh-button svg {
+  height: 14px !important;
+  width: 14px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-tags,
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-destinations {
+  align-items: center !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 6px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-tags > span {
+  background: var(--raised, #f2f5fa) !important;
+  border: 1px solid var(--border, #e2e8f2) !important;
+  border-radius: 5px !important;
+  color: var(--muted, #5b6e8c) !important;
+  font-size: 10.5px !important;
+  font-weight: 500 !important;
+  padding: 3px 8px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-destination-tag {
+  align-items: center !important;
+  background: rgba(13, 148, 136, 0.1) !important;
+  border: 1px solid rgba(13, 148, 136, 0.22) !important;
+  border-radius: 5px !important;
+  color: #0f766e !important;
+  cursor: pointer !important;
+  display: inline-flex !important;
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  gap: 5px !important;
+  min-height: 24px !important;
+  padding: 3px 8px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-destination-tag small {
+  font-size: 9px !important;
+  font-weight: 800 !important;
+  opacity: 0.78 !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-program {
+  border-top: 1px solid var(--rule, #eaeffa) !important;
+  display: grid !important;
+  gap: 2px 10px !important;
+  grid-template-columns: auto minmax(0, 1fr) !important;
+  padding-top: 10px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-program > span {
+  color: var(--muted, #5b6e8c) !important;
+  font-size: 11px !important;
+  grid-row: 1 / 3 !important;
+  padding-top: 1px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-program > strong {
+  color: var(--text, #0f172a) !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-program > small {
+  color: var(--muted, #5b6e8c) !important;
+  font-family: var(--font-num) !important;
+  font-size: 11px !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+/* Card Footer — 2 Metrics Row + Circular Green Play Button & 4 Square Action Buttons */
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-footer {
+  align-items: stretch !important;
+  background: transparent !important;
+  border-top: 1px solid var(--rule, #eaeffa) !important;
+  display: grid !important;
+  gap: 10px !important;
+  grid-template-columns: 1fr !important;
+  margin-top: auto !important;
+  padding: 11px 16px 13px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-live-metrics {
+  align-items: center !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  display: flex !important;
+  gap: 14px !important;
+  justify-content: space-between !important;
+  padding: 0 !important;
+  width: 100% !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-live-metrics > span {
+  display: grid !important;
+  gap: 2px !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-live-metrics > span:last-child {
+  text-align: right !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-live-metrics strong {
+  color: var(--text, #0f172a) !important;
+  font-family: var(--font-num) !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  white-space: nowrap !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-live-metrics small {
+  color: var(--muted, #5b6e8c) !important;
+  font-size: 10.5px !important;
+  white-space: nowrap !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions {
+  align-items: center !important;
+  display: flex !important;
+  gap: 6px !important;
+  justify-content: flex-end !important;
+  width: 100% !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions .pipeline-primary-control {
+  align-items: center !important;
+  border-radius: 50% !important;
+  display: inline-flex !important;
+  height: 34px !important;
+  justify-content: center !important;
+  margin-right: 0 !important;
+  min-height: 34px !important;
+  min-width: 34px !important;
+  padding: 0 !important;
+  width: 34px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions .pipeline-primary-control span {
+  clip: rect(0 0 0 0) !important;
+  clip-path: inset(50%) !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  position: absolute !important;
+  white-space: nowrap !important;
+  width: 1px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions .pipeline-primary-control svg {
+  height: 15px !important;
+  width: 15px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions .pipeline-primary-control.is-start {
+  background: #148358 !important;
+  border: 1px solid #148358 !important;
+  box-shadow: 0 4px 10px rgba(20, 131, 88, 0.25) !important;
+  color: #ffffff !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions .pipeline-primary-control.is-start:hover {
+  background: #0f6b47 !important;
+  border-color: #0f6b47 !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions .pipeline-primary-control.is-stop {
+  background: #fff7ed !important;
+  border: 1px solid #fdba74 !important;
+  color: #ea580c !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions .icon-button {
+  border-radius: 7px !important;
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 !important;
+  width: 32px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions .icon-button svg {
+  height: 14px !important;
+  width: 14px !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions .pipeline-switcher-button {
+  background: rgba(13, 148, 136, 0.1) !important;
+  border-color: rgba(13, 148, 136, 0.28) !important;
+  color: #0f766e !important;
+}
+
+.console-app #pipelineCards .pipeline-task-card .pipeline-card-actions .icon-button.danger {
+  background: #fff5f5 !important;
+  border-color: #fecdd3 !important;
+  color: #e11d48 !important;
+}
+
+/* ==========================================================================
+   2. Unified V1 Cloud Periwinkle Secondary Modal System (All Dialogs & Popovers)
+   ========================================================================== */
+
+/* Frosted Glass Backdrop */
+.console-app dialog.dialog-system-v2::backdrop,
+dialog.dialog-system-v2::backdrop {
+  backdrop-filter: blur(12px) saturate(135%) !important;
+  background: rgba(15, 23, 42, 0.42) !important;
+}
+
+/* Unified Floating Glass Card Shell */
+.console-app dialog.dialog-system-v2,
+dialog.dialog-system-v2 {
+  background:
+    radial-gradient(circle at 92% 0%, rgba(147, 197, 253, 0.22) 0%, transparent 48%),
+    radial-gradient(circle at 8% 0%, rgba(196, 181, 253, 0.18) 0%, transparent 44%),
+    linear-gradient(180deg, #ffffff 0%, #f9fbff 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.96) !important;
+  border-radius: 22px !important;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 30px 72px -16px rgba(30, 58, 138, 0.24),
+    0 12px 28px -8px rgba(15, 23, 42, 0.12),
+    0 0 0 1px rgba(199, 213, 236, 0.65) !important;
+  color: var(--text, #0f172a) !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+}
+
+.console-app :is(.media-picker-shell, .studio-switcher-shell, .input-preview-shell, .overlay-layout-shell, .live-delay-stop-shell, .monitor-detail-shell, .ui-app-dialog-shell) {
+  background: transparent !important;
+  border-radius: 22px !important;
+}
+
+/* 2A. Confirm Start / Stop Pipeline Modal (#pipelineActionDialog) */
+dialog#pipelineActionDialog.pipeline-action-dialog {
+  border-radius: 22px !important;
+  max-width: 472px !important;
+  width: min(472px, calc(100vw - 32px)) !important;
+}
+
+.pipeline-action-dialog .pipeline-action-head-clean {
+  align-items: center !important;
+  background: linear-gradient(180deg, rgba(238, 243, 255, 0.65) 0%, rgba(255, 255, 255, 0) 100%) !important;
+  display: flex !important;
+  gap: 16px !important;
+  padding: 24px 26px 18px !important;
+}
+
+.pipeline-action-dialog[data-action="start"] .pipeline-action-head-clean {
+  background:
+    radial-gradient(circle at 12% 20%, rgba(16, 185, 129, 0.14) 0%, transparent 55%),
+    linear-gradient(180deg, rgba(236, 253, 245, 0.72) 0%, rgba(255, 255, 255, 0) 100%) !important;
+}
+
+.pipeline-action-dialog[data-action="stop"] .pipeline-action-head-clean {
+  background:
+    radial-gradient(circle at 12% 20%, rgba(244, 63, 94, 0.14) 0%, transparent 55%),
+    linear-gradient(180deg, rgba(255, 241, 242, 0.75) 0%, rgba(255, 255, 255, 0) 100%) !important;
+}
+
+.pipeline-action-dialog .pipeline-action-mark {
+  align-items: center !important;
+  border-radius: 14px !important;
+  display: inline-flex !important;
+  flex-shrink: 0 !important;
+  height: 46px !important;
+  justify-content: center !important;
+  width: 46px !important;
+}
+
+.pipeline-action-dialog[data-action="start"] .pipeline-action-mark {
+  background: linear-gradient(145deg, #d1fae5 0%, #ecfdf5 100%) !important;
+  border: 1px solid rgba(16, 185, 129, 0.3) !important;
+  box-shadow: 0 8px 18px -6px rgba(16, 185, 129, 0.32), inset 0 1px 0 #ffffff !important;
+  color: #059669 !important;
+}
+
+.pipeline-action-dialog[data-action="stop"] .pipeline-action-mark {
+  background: linear-gradient(145deg, #ffe4e6 0%, #fff1f2 100%) !important;
+  border: 1px solid rgba(244, 63, 94, 0.28) !important;
+  box-shadow: 0 8px 18px -6px rgba(244, 63, 94, 0.28), inset 0 1px 0 #ffffff !important;
+  color: #e11d48 !important;
+}
+
+.pipeline-action-dialog .pipeline-action-mark svg {
+  height: 21px !important;
+  width: 21px !important;
+}
+
+.pipeline-action-dialog #pipelineActionTitle {
+  color: #0f172a !important;
+  font-size: 18.5px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.015em !important;
+  margin: 0 !important;
+}
+
+.pipeline-action-dialog #pipelineActionDescription {
+  color: #5b6e8c !important;
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+  margin: 4px 0 0 !important;
+}
+
+/* Structured Summary Card inside #pipelineActionDialog (Fixes stretched white bar!) */
+.pipeline-action-dialog .pipeline-action-summary {
+  background: #f4f7fe !important;
+  border: 1px solid #e1eaf9 !important;
+  border-radius: 15px !important;
+  box-shadow: inset 0 1px 2px rgba(30, 58, 138, 0.03) !important;
+  margin: 0 26px 22px !important;
+  overflow: hidden !important;
+}
+
+.pipeline-action-dialog .pipeline-action-row {
+  align-items: center !important;
+  border-bottom: 1px solid #e7eefb !important;
+  display: grid !important;
+  gap: 12px !important;
+  grid-template-columns: 76px minmax(0, 1fr) !important;
+  min-height: 44px !important;
+  padding: 10px 16px !important;
+}
+
+.pipeline-action-dialog .pipeline-action-row:last-child {
+  border-bottom: 0 !important;
+}
+
+.pipeline-action-dialog .pipeline-action-row dt {
+  color: #64748b !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+}
+
+.pipeline-action-dialog .pipeline-action-row dd {
+  align-items: center !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+}
+
+.pipeline-action-dialog #pipelineActionPipelineName {
+  color: #0f172a !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+}
+
+.pipeline-action-dialog .pipeline-action-mode-chip {
+  background: #ffffff !important;
+  border: 1px solid #d8e3f5 !important;
+  border-radius: 999px !important;
+  color: #3b5998 !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  padding: 2px 9px !important;
+}
+
+.pipeline-action-dialog #pipelineActionDestinationCount {
+  background: rgba(37, 99, 235, 0.08) !important;
+  border-radius: 999px !important;
+  color: #2563eb !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  padding: 2px 9px !important;
+}
+
+/* Fix: Destination Pills remain inline badges instead of full-width stretched bars */
+.pipeline-action-dialog #pipelineActionDestinationList,
+.pipeline-action-dialog .pipeline-action-dest-pills {
+  align-items: center !important;
+  display: inline-flex !important;
+  flex-direction: row !important;
+  flex-wrap: wrap !important;
+  gap: 6px !important;
+  width: auto !important;
+}
+
+.pipeline-action-dialog .action-dest-pill {
+  align-items: center !important;
+  background: #ffffff !important;
+  border: 1px solid #d5e2f6 !important;
+  border-radius: 8px !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  color: #0f172a !important;
+  display: inline-flex !important;
+  font-size: 12.5px !important;
+  font-weight: 650 !important;
+  gap: 6px !important;
+  padding: 4px 10px !important;
+  width: auto !important;
+}
+
+.pipeline-action-dialog .action-dest-pill i {
+  background: #10b981 !important;
+  border-radius: 50% !important;
+  display: inline-block !important;
+  height: 6px !important;
+  width: 6px !important;
+}
+
+.pipeline-action-dialog[data-action="stop"] .action-dest-pill i {
+  background: #f43f5e !important;
+}
+
+.pipeline-action-dialog .action-dest-pill small {
+  background: #eff4fd !important;
+  border-radius: 4px !important;
+  color: #2563eb !important;
+  font-family: var(--font-num) !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  padding: 1px 5px !important;
+}
+
+/* Modal Footer Action Bar */
+.pipeline-action-dialog .pipeline-action-actions {
+  align-items: center !important;
+  background: rgba(244, 247, 254, 0.72) !important;
+  border-top: 1px solid #e6edfa !important;
+  display: flex !important;
+  gap: 10px !important;
+  justify-content: flex-end !important;
+  padding: 14px 26px !important;
+}
+
+.pipeline-action-dialog #cancelPipelineActionBtn,
+.console-app dialog.dialog-system-v2 :is(.ui-app-dialog-cancel, #cancelMediaSelectionBtn, #cancelLiveDelayStopBtn, #cancelSystemShutdownButton, #cancelApplyUpdateBtn, #restoreProgramBtn, #monitorDetailLiveBtn) {
+  background: #ffffff !important;
+  border: 1px solid #cdd9ec !important;
+  border-radius: 999px !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  color: #334155 !important;
+  cursor: pointer !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 20px !important;
+  transition: all 0.18s ease !important;
+}
+
+.pipeline-action-dialog #cancelPipelineActionBtn:hover,
+.console-app dialog.dialog-system-v2 :is(.ui-app-dialog-cancel, #cancelMediaSelectionBtn, #cancelLiveDelayStopBtn, #cancelSystemShutdownButton, #cancelApplyUpdateBtn, #restoreProgramBtn, #monitorDetailLiveBtn):hover {
+  background: #f1f5fd !important;
+  border-color: #94a3b8 !important;
+  color: #0f172a !important;
+}
+
+.pipeline-action-dialog #confirmPipelineActionBtn,
+.console-app dialog.dialog-system-v2 :is(button.primary, button.danger, .studio-take-button) {
+  border-radius: 999px !important;
+  font-size: 13px !important;
+  font-weight: 650 !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 22px !important;
+  transition: all 0.18s ease !important;
+}
+
+.pipeline-action-dialog #confirmPipelineActionBtn.primary {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%) !important;
+  border: 1px solid #059669 !important;
+  box-shadow: 0 8px 18px -6px rgba(5, 150, 105, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+  color: #ffffff !important;
+}
+
+.pipeline-action-dialog #confirmPipelineActionBtn.primary:hover {
+  background: linear-gradient(135deg, #059669 0%, #047857 100%) !important;
+  transform: translateY(-1px) !important;
+}
+
+.pipeline-action-dialog #confirmPipelineActionBtn.danger,
+.console-app dialog.dialog-system-v2 button.danger {
+  background: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%) !important;
+  border: 1px solid #e11d48 !important;
+  box-shadow: 0 8px 18px -6px rgba(225, 29, 72, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+  color: #ffffff !important;
+}
+
+.console-app dialog.dialog-system-v2 button.primary,
+.console-app dialog.dialog-system-v2 .studio-take-button {
+  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%) !important;
+  border: 1px solid #2563eb !important;
+  box-shadow: 0 8px 18px -6px rgba(37, 99, 235, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+  color: #ffffff !important;
+}
+
+/* 2B. In-App Confirm / Alert / Copy Modal (.ui-app-dialog) */
+.console-app dialog.ui-app-dialog {
+  max-width: min(460px, calc(100vw - 32px)) !important;
+  width: 100% !important;
+}
+
+.console-app .ui-app-dialog-shell {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+  padding: 0 !important;
+}
+
+.console-app .ui-app-dialog-head {
+  align-items: flex-start !important;
+  background: linear-gradient(180deg, rgba(238, 243, 255, 0.65) 0%, rgba(255, 255, 255, 0) 100%) !important;
+  display: flex !important;
+  gap: 14px !important;
+  justify-content: flex-start !important;
+  padding: 24px 24px 18px !important;
+}
+
+.console-app dialog.ui-app-dialog[data-danger="true"] .ui-app-dialog-head {
+  background:
+    radial-gradient(circle at 12% 20%, rgba(244, 63, 94, 0.14) 0%, transparent 55%),
+    linear-gradient(180deg, rgba(255, 241, 242, 0.78) 0%, rgba(255, 255, 255, 0) 100%) !important;
+}
+
+.console-app .ui-app-dialog-mark {
+  align-items: center !important;
+  background: linear-gradient(145deg, #dbeafe 0%, #eff6ff 100%) !important;
+  border: 1px solid rgba(59, 130, 246, 0.28) !important;
+  border-radius: 14px !important;
+  box-shadow: 0 8px 18px -6px rgba(59, 130, 246, 0.25), inset 0 1px 0 #ffffff !important;
+  color: #2563eb !important;
+  display: inline-flex !important;
+  flex-shrink: 0 !important;
+  height: 44px !important;
+  justify-content: center !important;
+  width: 44px !important;
+}
+
+.console-app dialog.ui-app-dialog[data-danger="true"] .ui-app-dialog-mark {
+  background: linear-gradient(145deg, #ffe4e6 0%, #fff1f2 100%) !important;
+  border-color: rgba(244, 63, 94, 0.28) !important;
+  box-shadow: 0 8px 18px -6px rgba(244, 63, 94, 0.28), inset 0 1px 0 #ffffff !important;
+  color: #e11d48 !important;
+}
+
+.console-app .ui-app-dialog-mark svg {
+  height: 20px !important;
+  width: 20px !important;
+}
+
+.console-app .ui-app-dialog-heading {
+  flex: 1 !important;
+  min-width: 0 !important;
+}
+
+.console-app .ui-app-dialog-head h2 {
+  color: #0f172a !important;
+  font-size: 17.5px !important;
+  font-weight: 700 !important;
+  margin: 0 !important;
+}
+
+.console-app .ui-app-dialog-message {
+  color: #5b6e8c !important;
+  font-size: 13.5px !important;
+  line-height: 1.55 !important;
+  margin: 6px 0 0 !important;
+}
+
+.console-app .ui-app-dialog-copy {
+  background: #f4f7fe !important;
+  border: 1px solid #e1eaf9 !important;
+  border-radius: 14px !important;
+  margin: 0 24px 18px !important;
+  padding: 12px 14px !important;
+}
+
+.console-app .ui-app-dialog-actions {
+  background: rgba(244, 247, 254, 0.72) !important;
+  border-top: 1px solid #e6edfa !important;
+  padding: 14px 24px !important;
+}
+
+/* 2C. System Shutdown, Apply Update & Live Delay Stop Modals */
+.console-app .system-shutdown-shell,
+.console-app .live-delay-stop-shell {
+  padding: 24px 26px 20px !important;
+}
+
+.console-app .system-shutdown-mark {
+  border-radius: 14px !important;
+  height: 44px !important;
+  width: 44px !important;
+}
+
+/* 2D. Headers & Close Buttons across Media Picker, Studio Switcher, Input Preview, Overlay Layout, Monitor Detail */
+.console-app :is(.media-picker-shell > header, .studio-switcher-head, .input-preview-header, .overlay-layout-header, .monitor-detail-header) {
+  align-items: center !important;
+  background: linear-gradient(180deg, rgba(238, 243, 255, 0.65) 0%, rgba(255, 255, 255, 0) 100%) !important;
+  border-bottom: 1px solid #e6edfa !important;
+  margin: -20px -20px 16px -20px !important;
+  padding: 18px 24px 16px !important;
+}
+
+.console-app dialog.dialog-system-v2 header .icon-button,
+.console-app .ui-app-dialog-close {
+  background: #ffffff !important;
+  border: 1px solid #dce5f4 !important;
+  border-radius: 999px !important;
+  color: #64748b !important;
+  height: 34px !important;
+  min-height: 34px !important;
+  width: 34px !important;
+}
+
+.console-app dialog.dialog-system-v2 header .icon-button:hover,
+.console-app .ui-app-dialog-close:hover {
+  background: #f1f5fd !important;
+  color: #0f172a !important;
+}
+
+/* 2E. Secondary Editor Panels (#pipelineForm, #roomForm, #destinationForm) & Parameter Help Popover */
+.console-app .pipeline-form-panel,
+.console-app .entity-form-panel,
+.console-app .parameter-help-popover {
+  background:
+    radial-gradient(circle at 95% 0%, rgba(147, 197, 253, 0.18) 0%, transparent 42%),
+    linear-gradient(180deg, #ffffff 0%, #f9fbff 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.96) !important;
+  border-radius: 20px !important;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 22px 52px -16px rgba(30, 58, 138, 0.16),
+    0 6px 18px -4px rgba(15, 23, 42, 0.06),
+    0 0 0 1px rgba(199, 213, 236, 0.65) !important;
+  overflow: hidden !important;
+}
+
+.console-app .pipeline-form-heading,
+.console-app .entity-form-heading {
+  background: linear-gradient(180deg, rgba(238, 243, 255, 0.72) 0%, rgba(248, 250, 255, 0.4) 100%) !important;
+  border-bottom: 1px solid #e4ecf8 !important;
+  padding: 18px 24px !important;
+}
+
+.console-app .pipeline-form-heading .icon-button,
+.console-app .entity-form-heading .icon-button {
+  background: #ffffff !important;
+  border: 1px solid #dce5f4 !important;
+  border-radius: 999px !important;
+  height: 34px !important;
+  min-height: 34px !important;
+  width: 34px !important;
+}
+
+/* Night Mode Overrides for Unified Modals & Distribution Cards */
+.console-app[data-theme="night"] #pipelineCards .pipeline-task-card,
+.console-app[data-sakura-skin="night"] #pipelineCards .pipeline-task-card {
+  background: linear-gradient(180deg, #0e2438 0%, #091a2a 100%) !important;
+  border-color: #183b59 !important;
+  box-shadow: 0 10px 26px -10px rgba(2, 8, 16, 0.55) !important;
+}
+
+.console-app[data-theme="night"] dialog.dialog-system-v2,
+.console-app[data-sakura-skin="night"] dialog.dialog-system-v2 {
+  background: linear-gradient(180deg, #0f273d 0%, #091929 100%) !important;
+  border-color: #1e496d !important;
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(56, 189, 248, 0.16) !important;
+  color: #e6f4ff !important;
+}
+
+.console-app[data-theme="night"] .pipeline-action-dialog .pipeline-action-summary,
+.console-app[data-sakura-skin="night"] .pipeline-action-dialog .pipeline-action-summary {
+  background: rgba(7, 20, 34, 0.65) !important;
+  border-color: #1a3f60 !important;
+}
+
+.console-app[data-theme="night"] .pipeline-action-dialog .pipeline-action-row,
+.console-app[data-sakura-skin="night"] .pipeline-action-dialog .pipeline-action-row {
+  border-bottom-color: rgba(26, 63, 96, 0.65) !important;
+}
+
+.console-app[data-theme="night"] .pipeline-action-dialog #pipelineActionTitle,
+.console-app[data-sakura-skin="night"] .pipeline-action-dialog #pipelineActionTitle,
+.console-app[data-theme="night"] .pipeline-action-dialog #pipelineActionPipelineName,
+.console-app[data-sakura-skin="night"] .pipeline-action-dialog #pipelineActionPipelineName {
+  color: #f0f8ff !important;
+}
+
+.console-app[data-theme="night"] .pipeline-action-dialog .action-dest-pill,
+.console-app[data-sakura-skin="night"] .pipeline-action-dialog .action-dest-pill {
+  background: #102a42 !important;
+  border-color: #214d72 !important;
+  color: #e6f4ff !important;
+}
+
+.console-app[data-theme="night"] .pipeline-action-dialog .pipeline-action-actions,
+.console-app[data-sakura-skin="night"] .pipeline-action-dialog .pipeline-action-actions,
+.console-app[data-theme="night"] .ui-app-dialog-actions,
+.console-app[data-sakura-skin="night"] .ui-app-dialog-actions {
+  background: rgba(7, 20, 34, 0.72) !important;
+  border-top-color: #1a3f60 !important;
+}
+
+/* 2F. Studio Switcher, Shutdown & Live Delay Modal Polish */
+.console-app dialog#systemShutdownDialog,
+.console-app dialog#applyUpdateDialog,
+.console-app dialog#liveDelayStopDialog {
+  max-width: 456px !important;
+  width: min(456px, calc(100vw - 32px)) !important;
+}
+
+.console-app .system-shutdown-shell {
+  display: grid !important;
+  gap: 14px !important;
+  grid-template-columns: 46px minmax(0, 1fr) !important;
+  padding: 24px 26px 20px !important;
+}
+
+.console-app .system-shutdown-mark {
+  align-items: center !important;
+  background: linear-gradient(145deg, #ffe4e6 0%, #fff1f2 100%) !important;
+  border: 1px solid rgba(244, 63, 94, 0.28) !important;
+  border-radius: 14px !important;
+  box-shadow: 0 8px 18px -6px rgba(244, 63, 94, 0.28), inset 0 1px 0 #ffffff !important;
+  color: #e11d48 !important;
+  display: inline-flex !important;
+  height: 46px !important;
+  justify-content: center !important;
+  width: 46px !important;
+}
+
+.console-app .system-shutdown-mark.update-confirm-mark {
+  background: linear-gradient(145deg, #dbeafe 0%, #eff6ff 100%) !important;
+  border-color: rgba(59, 130, 246, 0.28) !important;
+  box-shadow: 0 8px 18px -6px rgba(59, 130, 246, 0.25), inset 0 1px 0 #ffffff !important;
+  color: #2563eb !important;
+}
+
+.console-app .system-shutdown-actions {
+  border-top: 1px solid #e6edfa !important;
+  display: flex !important;
+  gap: 10px !important;
+  grid-column: 1 / -1 !important;
+  justify-content: flex-end !important;
+  margin-top: 6px !important;
+  padding-top: 16px !important;
+}

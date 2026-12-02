@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StreamHub 中文直播控制台</title>
   <link rel="icon" type="image/png" href="/assets/streamhub-logo.png">
-  <link rel="stylesheet" href="/styles.css?v=20261122-auth-roles-v1">
+  <link rel="stylesheet" href="/styles.css?v=20261130-cloud-modal-v9.4">
 </head>
 <body>
   <main class="auth-loading-view" id="authLoadingView" role="status" aria-live="polite">
@@ -48,6 +48,7 @@
   </main>
 
   <div class="console-app" id="consoleApp" hidden>
+  <canvas class="console-ambient-canvas" id="consoleAmbientCanvas" aria-hidden="true"></canvas>
   <button class="sidebar-toggle icon-button" id="sidebarToggle" type="button" aria-controls="consoleSidebar" aria-expanded="true" aria-label="收起左侧导航" title="收起左侧导航">
     <i class="sidebar-toggle-collapse" data-lucide="panel-left-close" aria-hidden="true"></i>
     <i class="sidebar-toggle-expand" data-lucide="panel-left-open" aria-hidden="true"></i>
@@ -113,56 +114,82 @@
       <p class="role-readonly-note" id="roleReadonlyNote" role="note" hidden>当前账户为观察员，只能查看运行数据，无法修改配置或启停推流任务。</p>
       <section class="view active" id="view-dashboard">
         <div class="dashboard-command-head">
-          <div>
-            <h1>系统总览</h1>
-            <p>实时掌握信号接入、任务编排、输出链路和设备资源。</p>
+          <div class="command-head-title">
+            <div class="command-head-row">
+              <h1>系统总览</h1>
+              <span class="command-health-pill" id="dashboardHealthPill"><i></i>系统待命</span>
+            </div>
+            <p hidden>实时掌握服务器硬件与编码器负载、网卡实时吞吐与系统进程运行状态。</p>
           </div>
           <div class="dashboard-actions">
-            <button data-view="rooms" class="primary jump"><i data-lucide="plus" aria-hidden="true"></i>新建直播间</button>
-            <button data-view="distribution" class="jump"><i data-lucide="radio-tower" aria-hidden="true"></i>新建分发任务</button>
+            <button data-view="scenes" class="jump"><i data-lucide="layers-3" aria-hidden="true"></i>场景编排</button>
+            <button data-view="destinations" class="jump"><i data-lucide="send" aria-hidden="true"></i>推流目标</button>
+            <button data-view="rooms" class="jump"><i data-lucide="radio-receiver" aria-hidden="true"></i>新建直播间</button>
+            <button data-view="distribution" class="primary jump"><i data-lucide="radio-tower" aria-hidden="true"></i>分发任务台</button>
           </div>
         </div>
+
         <div class="metrics-grid summary-grid" id="summaryCards"></div>
-        <section class="dashboard-resource-strip" aria-label="系统资源仪表盘">
-          <div class="dashboard-resource-grid" id="dashboardResources" aria-live="polite"></div>
-        </section>
-        <section class="panel dashboard-pipeline-panel">
+
+        <section class="panel dashboard-hardware-deck" aria-label="核心硬件与编码负载">
           <div class="panel-head">
             <div>
-              <h2>分发任务</h2>
-              <p>运行、无信号回退和异常任务集中显示。</p>
+              <h2>服务器硬件与编码器实时负载</h2>
+              <p>CPU、内存、磁盘 I/O 与 NVIDIA GPU 硬件编码核心遥测（过去 60 秒实时趋势）</p>
             </div>
-            <button data-view="monitor" class="jump">打开输出监测</button>
-          </div>
-          <div id="dashboardPipelineCards" class="dashboard-pipeline-list"></div>
-        </section>
-        <section class="panel dashboard-network-panel" aria-labelledby="dashboardNetworkTitle">
-          <header class="dashboard-section-head"><div><h2 id="dashboardNetworkTitle">实时流量监控</h2><p>服务器网卡实际接收与发送速率 · 最近 10 分钟</p></div><span class="live-indicator"><i></i>每秒刷新</span></header>
-          <div class="dashboard-network-layout">
-            <div class="dashboard-network-chart-wrap"><canvas id="dashboardNetworkChart" width="960" height="250" aria-label="服务器网卡上传和下载流量趋势"></canvas></div>
-            <aside class="dashboard-network-stats">
-              <div><strong id="dashboardNetworkReceive">--</strong><span>当前下载</span></div>
-              <div><strong id="dashboardNetworkSend">--</strong><span>当前上传</span></div>
-              <small id="dashboardNetworkInterface">等待网卡采样</small>
-            </aside>
-          </div>
-        </section>
-        <section class="dashboard-process-panel" aria-labelledby="dashboardProcessTitle">
-          <header class="process-status-head">
-            <div><h2 id="dashboardProcessTitle">资源占用进程</h2><p id="processStatusSummary">正在采样...</p></div>
-            <div class="process-sort-control" role="group" aria-label="进程排序方式">
-              <button type="button" id="processSortCpu" data-process-sort="cpu" aria-pressed="true">CPU</button>
-              <button type="button" id="processSortMemory" data-process-sort="memory" aria-pressed="false">内存</button>
+            <div class="panel-head-actions">
+              <div class="hw-view-switcher" id="dashboardHwViewSwitcher" role="tablist" aria-label="硬件负载视图切换">
+                <button type="button" class="hw-view-btn is-active" data-hw-view="gauge" role="tab" aria-selected="true">
+                  <i data-lucide="gauge" aria-hidden="true"></i><span>仪表盘视图</span>
+                </button>
+                <button type="button" class="hw-view-btn" data-hw-view="card" role="tab" aria-selected="false">
+                  <i data-lucide="layout-grid" aria-hidden="true"></i><span>卡片视图</span>
+                </button>
+              </div>
+              <button data-view="devices" class="jump">采集设备状态</button>
             </div>
-          </header>
-          <div class="process-status-table-wrap">
-            <table class="process-status-table" aria-label="运行进程资源占用前十">
-              <thead><tr><th scope="col">名称</th><th scope="col">PID</th><th scope="col">状态</th><th scope="col">CPU</th><th scope="col">内存</th><th scope="col">磁盘读取</th><th scope="col">磁盘写入</th></tr></thead>
-              <tbody id="processStatusBody"><tr><td colspan="7">正在采样...</td></tr></tbody>
-            </table>
           </div>
-          <p class="system-status-message" id="processStatusMessage" role="status" aria-live="polite"></p>
+          <div class="dashboard-resource-grid is-gauge-mode" id="dashboardResources" aria-live="polite"></div>
         </section>
+
+        <div id="dashboardPipelineCards" hidden></div>
+        <div id="dashboardQuickHub" hidden></div>
+
+        <div class="dashboard-bottom-split is-single-column">
+          <section class="panel dashboard-network-panel" aria-labelledby="dashboardNetworkTitle">
+            <header class="dashboard-section-head">
+              <div>
+                <h2 id="dashboardNetworkTitle">服务器网卡实时吞吐</h2>
+                <p id="dashboardNetworkInterface">等待网卡采样</p>
+              </div>
+              <div class="dashboard-network-stats">
+                <div><span>当前下载</span><strong id="dashboardNetworkReceive">--</strong></div>
+                <div><span>当前上传</span><strong id="dashboardNetworkSend">--</strong></div>
+                <span class="live-indicator"><i></i>每秒刷新</span>
+              </div>
+            </header>
+            <div class="dashboard-network-layout">
+              <div class="dashboard-network-chart-wrap"><canvas id="dashboardNetworkChart" width="1280" height="175" data-height="175" aria-label="服务器网卡上传和下载流量趋势"></canvas></div>
+            </div>
+          </section>
+
+          <section class="dashboard-process-panel" aria-labelledby="dashboardProcessTitle">
+            <header class="process-status-head">
+              <div><h2 id="dashboardProcessTitle">资源占用进程</h2><p id="processStatusSummary">正在采样...</p></div>
+              <div class="process-sort-control" role="group" aria-label="进程排序方式">
+                <button type="button" id="processSortCpu" data-process-sort="cpu" aria-pressed="true">CPU</button>
+                <button type="button" id="processSortMemory" data-process-sort="memory" aria-pressed="false">内存</button>
+              </div>
+            </header>
+            <div class="process-status-table-wrap">
+              <table class="process-status-table" aria-label="运行进程资源占用前十">
+                <thead><tr><th scope="col">名称</th><th scope="col">PID</th><th scope="col">状态</th><th scope="col">CPU</th><th scope="col">内存</th><th scope="col">磁盘读取</th><th scope="col">磁盘写入</th></tr></thead>
+                <tbody id="processStatusBody"><tr><td colspan="7">正在采样...</td></tr></tbody>
+              </table>
+            </div>
+            <p class="system-status-message" id="processStatusMessage" role="status" aria-live="polite"></p>
+          </section>
+        </div>
       </section>
 
       <section class="view" id="view-rooms">
@@ -314,8 +341,8 @@
                       <p id="v4l2Status" class="field-status full" role="status" aria-live="polite">进入采集卡模式后自动发现设备。</p>
                     </div>
                     <div class="compact-grid capture-backend-panel" data-capture-backend="decklink" hidden>
-                      <label class="full">DeckLink 设备<select name="decklinkDevice" id="decklinkDevice" aria-describedby="decklinkStatus"><option value="">正在发现 DeckLink 设备…</option></select></label>
-
+                      <label class="full">DeckLink 设备<input name="decklinkDevice" list="decklinkDeviceOptions" placeholder="可选择自动发现结果，或手工输入设备名" aria-describedby="decklinkStatus"></label>
+                      <datalist id="decklinkDeviceOptions"></datalist>
                       <label>输入格式<select name="decklinkFormatCode" id="decklinkFormatOptions" aria-describedby="decklinkStatus"><option value="auto">自动检测（auto）</option></select></label>
                       <label>输入像素格式<select name="decklinkRawFormat"><option value="uyvy422">8-bit YUV 4:2:2 (uyvy422)</option><option value="yuv422p10">10-bit YUV 4:2:2 (yuv422p10)</option><option value="argb">ARGB</option><option value="bgra">BGRA</option><option value="rgb10">10-bit RGB</option><option value="auto">自动</option></select></label>
                       <label>嵌入式音频声道<select name="decklinkAudioChannels"><option value="2">2</option><option value="8">8</option><option value="16">16</option></select></label>
@@ -445,6 +472,29 @@
                 </div>
                 <button class="danger" id="deleteSceneBtn" type="button" hidden>删除场景</button>
               </header>
+
+              <section class="scene-stage-monitor" id="sceneStageMonitor" aria-label="场景实时画面预监舞台">
+                <div class="scene-stage-viewport">
+                  <video id="sceneStageVideo" controls playsinline preload="metadata" muted loop hidden></video>
+                  <div class="scene-stage-watermarks" id="sceneStageWatermarks" aria-hidden="true"></div>
+                  <div class="scene-stage-empty" id="sceneStageEmpty">
+                    <i data-lucide="monitor-play" aria-hidden="true"></i>
+                    <strong id="sceneStageStatusText">选择或添加视频素材即可在此实时监看画面</strong>
+                    <small id="sceneStageMetaText">16:9 节目合成舞台 · 支持实时水印图层预监</small>
+                  </div>
+                  <div class="scene-stage-hud-top">
+                    <span class="scene-stage-badge"><i></i>PROGRAM PREVIEW</span>
+                    <span class="scene-stage-source-tag" id="sceneStageSourceBadge">视频列表</span>
+                  </div>
+                </div>
+                <div class="scene-stage-inspector">
+                  <div class="scene-stage-inspector-head">
+                    <span>STAGE MONITOR · 实时画面预监与轨道切换</span>
+                    <small>16:9 合成画布</small>
+                  </div>
+                  <div class="scene-stage-clipbar" id="sceneStageClipbar"></div>
+                </div>
+              </section>
 
               <label>场景名称<input id="sceneName" name="sceneName" placeholder="例如：精彩回放" required></label>
 
@@ -896,19 +946,30 @@
 
   <dialog class="pipeline-action-dialog dialog-system-v2" id="pipelineActionDialog" aria-labelledby="pipelineActionTitle" aria-describedby="pipelineActionDescription">
     <div class="pipeline-action-shell">
-      <div class="pipeline-action-mark" id="pipelineActionMark" aria-hidden="true"><i data-lucide="play"></i></div>
-      <div class="pipeline-action-content">
-        <h2 id="pipelineActionTitle">确认启动任务？</h2>
-        <p id="pipelineActionDescription">启动后将调用 FFmpeg 并向已启用的目标推流。</p>
-        <dl class="pipeline-action-summary">
-          <div><dt>分发任务</dt><dd id="pipelineActionPipelineName">-</dd></div>
-          <div><dt>输出目标</dt><dd id="pipelineActionDestinationCount">-</dd></div>
-        </dl>
+      <div class="pipeline-action-head-clean">
+        <div class="pipeline-action-mark" id="pipelineActionMark" aria-hidden="true"><i data-lucide="square"></i></div>
+        <div class="pipeline-action-heading">
+          <h2 id="pipelineActionTitle">确认停止推流？</h2>
+          <p id="pipelineActionDescription">停止后当前输出目标将立即断流。</p>
+        </div>
       </div>
-      <div class="pipeline-action-actions">
-        <button class="primary" id="confirmPipelineActionBtn" type="button">确认启动</button>
-        <button id="cancelPipelineActionBtn" type="button">取消</button>
-      </div>
+
+      <dl class="pipeline-action-summary">
+        <div class="pipeline-action-row">
+          <dt>任务名称</dt>
+          <dd><strong id="pipelineActionPipelineName">-</strong><span class="pipeline-action-mode-chip" id="pipelineActionModeChip" hidden></span></dd>
+        </div>
+        <div class="pipeline-action-row">
+          <dt>输出目标</dt>
+          <dd><span id="pipelineActionDestinationCount">-</span><div id="pipelineActionDestinationList" class="pipeline-action-dest-pills"></div></dd>
+        </div>
+        <div id="pipelineActionInputSource" hidden></div>
+      </dl>
+
+      <footer class="pipeline-action-actions">
+        <button class="pipeline-action-cancel" id="cancelPipelineActionBtn" type="button">取消</button>
+        <button class="danger" id="confirmPipelineActionBtn" type="button">停止推流</button>
+      </footer>
     </div>
   </dialog>
 
@@ -1018,10 +1079,30 @@
       <div><span>直播推荐</span><strong id="parameterHelpRecommendation"></strong></div>
     </div>
   </div>
+<div class="sakura-scheme-widget" id="sakuraSchemeWidget">
+    <div class="sakura-skin-menu" id="sakuraSkinMenu" hidden>
+      <div class="sakura-skin-head">
+        <strong>视觉主题 · SCHEME</strong>
+        <span>El Psy Kongroo</span>
+      </div>
+      <div class="sakura-skin-grid" role="group" aria-label="选择控制台视觉主题">
+        <button type="button" class="active" data-sakura-skin="slate" title="云雾星蓝 · 默认光感控制台"><i data-lucide="layout-Grid" aria-hidden="true"></i><span>云雾星蓝</span></button>
+        <button type="button" data-sakura-skin="night" title="深空暗夜 · 纯色暗色"><i data-lucide="moon-star" aria-hidden="true"></i><span>深空暗夜</span></button>
+        <button type="button" data-sakura-skin="reze" title="紫苑花海 · 二次元背景"><i data-lucide="flower-2" aria-hidden="true"></i><span>紫苑花海</span></button>
+        <button type="button" data-sakura-skin="fuji" title="苍穹富士 · 二次元背景"><i data-lucide="mountain-snow" aria-hidden="true"></i><span>苍穹富士</span></button>
+        <button type="button" data-sakura-skin="sunset" title="绯红暮云 · 二次元背景"><i data-lucide="flame" aria-hidden="true"></i><span>绯红暮云</span></button>
+        <button type="button" data-sakura-skin="sakura" title="落樱轻纱 · 二次元背景"><i data-lucide="sparkles" aria-hidden="true"></i><span>落樱轻纱</span></button>
+      </div>
+    </div>
+    <button class="sakura-scheme-trigger" id="sakuraSchemeTrigger" type="button" aria-expanded="false" aria-controls="sakuraSkinMenu">
+      <span>切换主题 | SCHEME TOOL</span>
+      <i data-lucide="settings-2" class="sakura-gear-icon" aria-hidden="true"></i>
+    </button>
+  </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </div>
   <script src="/assets/lucide.min.js?v=20260815-ui-system"></script>
-  <script src="/app.js?v=20261122-auth-roles-v1"></script>
+  <script src="/app.js?v=20261130-cloud-modal-v9.4"></script>
 </body>
 </html>
