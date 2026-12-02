@@ -539,6 +539,17 @@ function dropMetricsForSpan(firstPoint, lastPoint, targetFps, windowSec) {
   };
 }
 
+function effectiveOutputFps(recentDrop, latestPoint) {
+  const measuredFps = finiteNumber(recentDrop && recentDrop.measuredFps);
+  const baseFps = measuredFps > 0
+    ? measuredFps
+    : (finiteNumber(latestPoint && latestPoint.fps) || 0);
+  if (baseFps <= 0) return 0;
+  const dropRate = finiteNumber(recentDrop && recentDrop.dropRatePercent);
+  if (dropRate <= 0) return baseFps;
+  return baseFps * Math.max(0, 1 - Math.min(100, dropRate) / 100);
+}
+
 function reportInputSnapshot(input = {}) {
   const type = String(input.type || '');
   if (type === 'room') return { type, roomId: input.roomId || '' };
@@ -2651,6 +2662,7 @@ class ProcessManager {
       now: options.now || Date.now(),
       windowSec: options.recentDropWindowSec || 30,
     });
+    const effectiveFps = effectiveOutputFps(recentDrop, latestFullPoint);
     if (output.sharedProcess) {
       const described = this.describeProcess(output.sharedProcess);
       const latest = latestFullPoint || history[history.length - 1] || null;
@@ -2681,6 +2693,7 @@ class ProcessManager {
         recentFrameDelta: recentDrop.frameDelta,
         recentExpectedFrameDelta: recentDrop.expectedFrameDelta,
         recentMeasuredFps: recentDrop.measuredFps,
+        effectiveFps,
         bitrateKbps: latest && latest.actualBitrateAvailable ? latest.bitrateKbps : null,
         actualBitrateAvailable: Boolean(latest && latest.actualBitrateAvailable),
         actualBitrateStatus: latest && latest.actualBitrateStatus || 'unavailable',
@@ -2732,6 +2745,7 @@ class ProcessManager {
       recentFrameDelta: recentDrop.frameDelta,
       recentExpectedFrameDelta: recentDrop.expectedFrameDelta,
       recentMeasuredFps: recentDrop.measuredFps,
+      effectiveFps,
       bitrateKbps: latest && latest.actualBitrateAvailable ? latest.bitrateKbps : null,
       actualBitrateAvailable: Boolean(latest && latest.actualBitrateAvailable),
       actualBitrateStatus: latest && latest.actualBitrateStatus || 'unavailable',
@@ -2995,4 +3009,4 @@ class ProcessManager {
   }
 }
 
-module.exports = { ProcessManager, sourceFailureFallbackDelay };
+module.exports = { ProcessManager, sourceFailureFallbackDelay, effectiveOutputFps };

@@ -1440,6 +1440,9 @@ test('monitor fps display prefers current fps before legacy measured fps', () =>
   assert.equal(displayFpsValue({ fps: 50, recentMeasuredFps: 12 }, 50), '50.0');
   assert.equal(displayFpsValue({ fps: 0, recentMeasuredFps: 8000 }, 59.94), '0');
   assert.equal(displayFpsValue({ recentMeasuredFps: 29.97 }, 0), '30.0');
+  assert.equal(displayFpsValue({ fps: 60, effectiveFps: 54 }, 60), '54.0');
+  assert.equal(displayFpsValue({ fps: 60, effectiveFps: 30 }, 60), '30.0');
+  assert.equal(displayFpsValue({ fps: 60, effectiveFps: 0 }, 60), '60.0');
 });
 
 test('monitor chart points prefer fps before legacy measured fps', () => {

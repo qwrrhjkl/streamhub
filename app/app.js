@@ -4592,6 +4592,13 @@ function renderMonitor(monitor) {
 }
 
 function displayFpsValue(output, targetFps = 0) {
+  const effective = Number(output && output.effectiveFps);
+  if (Number.isFinite(effective) && effective > 0) {
+    let value = effective;
+    if (targetFps && Math.abs(value - Number(targetFps)) <= 0.1) value = Number(targetFps);
+    if (targetFps && !Number.isInteger(Number(targetFps))) return value.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+    return value.toFixed(1);
+  }
   const current = Number(output && output.fps);
   const legacy = Number(output && output.recentMeasuredFps);
   const hasCurrent = Boolean(output) && output.fps != null && Number.isFinite(current) && current >= 0;

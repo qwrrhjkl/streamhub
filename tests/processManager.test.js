@@ -5,7 +5,16 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 
-const { ProcessManager, sourceFailureFallbackDelay } = require('../server/lib/processManager');
+const { ProcessManager, sourceFailureFallbackDelay, effectiveOutputFps } = require('../server/lib/processManager');
+
+test('effectiveOutputFps folds recent network drop rate into delivered fps', () => {
+  assert.equal(effectiveOutputFps({ measuredFps: 60, dropRatePercent: 0 }, { fps: 60 }), 60);
+  assert.equal(effectiveOutputFps({ measuredFps: 60, dropRatePercent: 10 }, { fps: 60 }), 54);
+  assert.equal(effectiveOutputFps({ measuredFps: 60, dropRatePercent: 50 }, { fps: 60 }), 30);
+  assert.equal(effectiveOutputFps({ measuredFps: 60, dropRatePercent: 100 }, { fps: 60 }), 0);
+  assert.equal(effectiveOutputFps({ measuredFps: 0, dropRatePercent: 10 }, { fps: 60 }), 54);
+  assert.equal(effectiveOutputFps({ measuredFps: 30, dropRatePercent: 0 }, { fps: 60 }), 30);
+});
 
 test('capture fallback waits for startup grace and debounces brief signal loss', () => {
   assert.equal(sourceFailureFallbackDelay({ status: 'running', startedAt: 1000 }, 2000), 44000);
