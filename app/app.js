@@ -1221,9 +1221,12 @@ function finiteMetric(value, options = {}) {
 
 function hasEncoderPerformanceWarning(output = {}) {
   const encoderSpeed = finiteMetric(output.encoderSpeed ?? (output.metrics && output.metrics.speed));
-  if (!['nvenc', 'cpu'].includes(output.encodingMode) || encoderSpeed <= 0 || encoderSpeed >= 0.98) {
+  if (!['nvenc', 'cpu'].includes(output.encodingMode) || encoderSpeed <= 0 || encoderSpeed >= 0.88) {
     return false;
   }
+  // 启动预热宽限期：运行不足 15 秒时编码器 speed 尚未稳定，不判为性能不足
+  const uptimeSec = finiteMetric(output.uptimeSec);
+  if (uptimeSec < 15) return false;
   if (output.pipelineStatus !== 'fallback') return true;
 
   const targetFps = finiteMetric(output.targetFps);

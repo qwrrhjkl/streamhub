@@ -227,7 +227,7 @@ function buildInputArgs(source, { forProbe = false } = {}) {
   if (source.type === 'playlist') {
     const manifestPath = String(source.manifestPath || '').trim();
     if (!manifestPath) throw new Error('Playlist source requires a concat manifest');
-    return ['-stream_loop', '-1', '-re', '-f', 'concat', '-safe', '0', '-i', manifestPath];
+    return ['-stream_loop', '-1', '-re', '-hwaccel', 'cuda', '-f', 'concat', '-safe', '0', '-i', manifestPath];
   }
 
   if (source.type === 'capture') {
