@@ -776,7 +776,7 @@ pre{background:#0f172a;border-radius:14px;color:#d7e3f4;max-height:560px;overflo
 .dashboard-pipeline-card-head{align-items:flex-start;display:flex;gap:10px;justify-content:space-between;min-width:0}.dashboard-pipeline-card-head>div{display:grid;gap:5px;min-width:0}.dashboard-pipeline-card-head strong,.dashboard-pipeline-card-head small{overflow-wrap:anywhere}.dashboard-pipeline-card-head small{color:var(--ui-muted);line-height:1.4}.dashboard-pipeline-card-meta{color:var(--ui-muted);display:flex;font-size:11px;gap:14px}.dashboard-pipeline-message{color:#94621b;font-size:12px;line-height:1.45;margin:0;overflow-wrap:anywhere}.dashboard-empty{color:var(--ui-muted);font-size:13px;margin:0;padding:18px;text-align:center}
 .media-upload-progress{display:grid;gap:6px;margin-top:10px}.media-upload-progress-head{align-items:center;display:flex;font-size:12px;gap:12px;justify-content:space-between}.media-upload-progress-head span{min-width:0;overflow-wrap:anywhere}.media-upload-progress-head strong{font-variant-numeric:tabular-nums;white-space:nowrap}.media-upload-progress progress{accent-color:var(--ui-signal);height:8px;width:100%}
 .console-app .scene-editor,.console-app .scene-section-head,.console-app .scene-editor-head,.console-app .media-library-panel{min-width:0}.console-app .scene-editor-head>div,.console-app .scene-section-head>div{min-width:0}.console-app .scene-editor-head p,.console-app .scene-section-head p,.console-app .scene-editor label{overflow-wrap:anywhere;word-break:normal}.console-app .scene-editor input,.console-app .scene-editor select{min-width:0}
-.console-app .process-sort-control{background:#edf2f3;border-radius:6px;padding:3px}
+.console-app .process-sort-control{background:var(--ui-surface-2);border:1px solid var(--ui-line);border-radius:6px;padding:3px}
 .console-app .media-library-head{align-items:flex-start;gap:18px}
 .console-app .media-library-title{min-width:0}
 .console-app .media-upload-actions{align-items:flex-start;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;min-width:0}
@@ -792,8 +792,8 @@ pre{background:#0f172a;border-radius:14px;color:#d7e3f4;max-height:560px;overflo
   .console-app .media-upload-actions{align-items:stretch;flex-direction:column;width:100%}
   .console-app .media-file-picker{width:100%}
 }
-.console-app .process-sort-control button{border:0;min-height:30px}
-.console-app .process-sort-control button.active{background:#fff;box-shadow:none;color:var(--ui-signal-dark)}
+.console-app .process-sort-control button{background:transparent;border:0;min-height:30px}
+.console-app .process-sort-control button.active{background:var(--ui-surface);box-shadow:0 1px 2px rgba(16,24,40,.12);color:var(--ui-signal-dark)}
 .console-app .process-status-table-wrap{border-color:var(--ui-line);border-radius:6px}
 .console-app #deviceText,.console-app #logText{background:#101b22;border:1px solid #263a44;border-radius:6px;color:#dce8eb;font-size:12px;line-height:1.65;margin:14px 0 0;max-height:66vh;min-height:420px;overflow:auto;padding:16px;white-space:pre-wrap;word-break:break-word}
 .console-app .log-toolbar{grid-template-columns:minmax(0,1fr) 36px 36px}
@@ -1262,6 +1262,8 @@ pre{background:#0f172a;border-radius:14px;color:#d7e3f4;max-height:560px;overflo
   left:11px;
   pointer-events:none;
   position:absolute;
+  top:50%;
+  transform:translateY(-50%);
   width:16px;
 }
 .console-app .pipeline-search input{
@@ -1769,7 +1771,7 @@ pre{background:#0f172a;border-radius:14px;color:#d7e3f4;max-height:560px;overflo
   width:246px;
 }
 .console-app .sidebar{transition:transform .2s cubic-bezier(.22,1,.36,1)}
-.console-app .shell{transition:none}
+.console-app .shell{transition:margin-left .22s cubic-bezier(.22,1,.36,1)}
 .console-app .sidebar-toggle{
   align-items:center;
   background:#101d2e;
@@ -1792,9 +1794,9 @@ pre{background:#0f172a;border-radius:14px;color:#d7e3f4;max-height:560px;overflo
 .console-app .sidebar-toggle-expand{display:none}
 .console-app.sidebar-collapsed .sidebar{pointer-events:none;transform:translateX(-100%)}
 .console-app.sidebar-collapsed .shell{margin-left:0}
-.console-app.sidebar-collapsed .sidebar-toggle{background:var(--ui-surface);border-color:var(--ui-line);color:var(--ui-muted);left:12px}
+.console-app.sidebar-collapsed .sidebar-toggle{background:var(--ui-surface);border-color:var(--ui-line);bottom:18px;color:var(--ui-muted);left:12px;top:auto}
 .console-app.sidebar-collapsed .sidebar-toggle:hover{background:var(--ui-signal-soft);border-color:color-mix(in srgb,var(--ui-signal) 28%,var(--ui-line));color:var(--ui-signal-dark)}
-.console-app.sidebar-collapsed .console-topbar{padding-left:64px}
+.console-app.sidebar-collapsed .console-topbar{padding-left:26px}
 .console-app.sidebar-collapsed .sidebar-toggle-collapse{display:none}
 .console-app.sidebar-collapsed .sidebar-toggle-expand{display:block}
 .console-app[data-theme="night"] .sidebar-toggle,.console-app[data-theme="night"].sidebar-collapsed .sidebar-toggle{background:#0c1d2d;border-color:rgba(130,183,224,.2);color:#9db5c9}

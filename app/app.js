@@ -369,6 +369,12 @@ function initializePremiumInteractions() {
     element.style.removeProperty('--ui-tilt-x');
     element.style.removeProperty('--ui-tilt-y');
   };
+  let cachedTiltCard = null;
+  let cachedTiltRect = null;
+  const invalidateTiltRect = () => { cachedTiltCard = null; cachedTiltRect = null; };
+  window.addEventListener('scroll', invalidateTiltRect, { passive: true });
+  window.addEventListener('resize', invalidateTiltRect, { passive: true });
+
   const applyPointerEffects = () => {
     pointerFrame = 0;
     if (!latestPointer || !premiumMotionEnabled()) return;
@@ -381,9 +387,14 @@ function initializePremiumInteractions() {
     if (card !== activeTilt) {
       resetTilt(activeTilt);
       activeTilt = card;
+      invalidateTiltRect();
     }
     if (!card) return;
-    const rect = card.getBoundingClientRect();
+    if (card !== cachedTiltCard || !cachedTiltRect) {
+      cachedTiltCard = card;
+      cachedTiltRect = card.getBoundingClientRect();
+    }
+    const rect = cachedTiltRect;
     if (!rect.width || !rect.height) return;
     const horizontal = Math.max(-0.5, Math.min(0.5, (clientX - rect.left) / rect.width - 0.5));
     const vertical = Math.max(-0.5, Math.min(0.5, (clientY - rect.top) / rect.height - 0.5));
@@ -3676,6 +3687,9 @@ function pipelineCardStatusMessageSignature(pipeline) {
   return '';
 }
 
+let summaryCardsSignature = '';
+let dashboardPipelineCardsSignature = '';
+
 function renderSummary() {
   const monitor = state.monitor || { totals: {} };
   const totalBitrate = formatActualBitrate({
@@ -3683,37 +3697,43 @@ function renderSummary() {
     actualBitrateAvailable: Boolean(monitor.totals.actualBitrateAvailable),
     actualBitrateStatus: monitor.totals.actualBitrateSampling ? 'sampling' : 'unavailable',
   });
-  $('#summaryCards').innerHTML = [
-    metric('本地直播间', (state.rooms || []).length),
-    metric('运行任务', monitor.totals.pipelines || 0),
-    metric('输出路数', monitor.totals.outputs || 0),
-    metric('实际输出总码率', totalBitrate),
-    metric('异常输出', monitor.totals.errors || 0),
-  ].join('');
+  const cardsSignature = `${(state.rooms || []).length}|${monitor.totals.pipelines || 0}|${monitor.totals.outputs || 0}|${totalBitrate}|${monitor.totals.errors || 0}`;
+  if (cardsSignature !== summaryCardsSignature) {
+    summaryCardsSignature = cardsSignature;
+    $('#summaryCards').innerHTML = [
+      metric('本地直播间', (state.rooms || []).length),
+      metric('运行任务', monitor.totals.pipelines || 0),
+      metric('输出路数', monitor.totals.outputs || 0),
+      metric('实际输出总码率', totalBitrate),
+      metric('异常输出', monitor.totals.errors || 0),
+    ].join('');
+  }
 
-  const rows = (state.pipelines || []).map(p => {
-    const destinations = (p.destinationIds || []).map(id => (state.destinations || []).find(d => d.id === id)).filter(Boolean);
+  const pipelineSignature = JSON.stringify((state.pipelines || []).map(p => {
     const status = pipelineRuntimeStatus(p);
-    return `<tr>
-      <td>${escapeHtml(p.name)}</td>
-      <td>${escapeHtml(describePipelineInput(p))}</td>
-      <td>${destinations.length}</td>
-      <td><span class="badge ${escapeHtml(status)}">${escapeHtml(pipelineStatusLabel(status))}</span></td>
-      <td>${escapeHtml(p.mode || 'shared-relay')}</td>
-    </tr>`;
-  }).join('');
-
-  const cards = (state.pipelines || []).map(p => {
-    const status = pipelineRuntimeStatus(p);
-    const destinations = (p.destinationIds || []).length;
-    const message = pipelineRuntimeMessage(p);
-    return `<article class="dashboard-pipeline-card ${escapeHtml(status)}">
-      <div class="dashboard-pipeline-card-head"><div><strong>${escapeHtml(p.name)}</strong><small>${escapeHtml(describePipelineInput(p))}</small></div><span class="badge ${escapeHtml(status)}">${escapeHtml(pipelineStatusLabel(status))}</span></div>
-      <div class="dashboard-pipeline-card-meta"><span>${destinations} 路输出</span><span>${escapeHtml(p.mode || 'shared-relay')}</span></div>
-      ${message ? `<p class="dashboard-pipeline-message">${escapeHtml(message)}</p>` : ''}
-    </article>`;
-  }).join('');
-  $('#dashboardPipelineCards').innerHTML = cards || '<p class="dashboard-empty">还没有分发任务。</p>';
+    return [
+      p.name,
+      describePipelineInput(p),
+      (p.destinationIds || []).length,
+      status,
+      p.mode || 'shared-relay',
+      pipelineRuntimeMessage(p),
+    ];
+  }));
+  if (pipelineSignature !== dashboardPipelineCardsSignature) {
+    dashboardPipelineCardsSignature = pipelineSignature;
+    const cards = (state.pipelines || []).map(p => {
+      const status = pipelineRuntimeStatus(p);
+      const destinations = (p.destinationIds || []).length;
+      const message = pipelineRuntimeMessage(p);
+      return `<article class="dashboard-pipeline-card ${escapeHtml(status)}">
+        <div class="dashboard-pipeline-card-head"><div><strong>${escapeHtml(p.name)}</strong><small>${escapeHtml(describePipelineInput(p))}</small></div><span class="badge ${escapeHtml(status)}">${escapeHtml(pipelineStatusLabel(status))}</span></div>
+        <div class="dashboard-pipeline-card-meta"><span>${destinations} 路输出</span><span>${escapeHtml(p.mode || 'shared-relay')}</span></div>
+        ${message ? `<p class="dashboard-pipeline-message">${escapeHtml(message)}</p>` : ''}
+      </article>`;
+    }).join('');
+    $('#dashboardPipelineCards').innerHTML = cards || '<p class="dashboard-empty">还没有分发任务。</p>';
+  }
   renderTopbarTelemetry();
 }
 
@@ -3727,11 +3747,25 @@ function dashboardResourceCard(resource) {
   </article>`;
 }
 
+let dashboardResourcesSignature = '';
+
 function renderDashboardResources() {
   const snapshot = systemStatusState.snapshot || {};
   const resources = systemResources(snapshot).filter(resource => ['cpu', 'memory', 'disk', 'gpu', 'gpu-encoder'].includes(resource.type));
   const preferred = resources.filter(resource => !['gpu', 'gpu-encoder'].includes(resource.type) || systemResourceAvailable(resource));
-  $('#dashboardResources').innerHTML = preferred.slice(0, 6).map(dashboardResourceCard).join('') || '<p class="dashboard-empty">正在读取系统资源...</p>';
+  const visible = preferred.slice(0, 6);
+  const signature = JSON.stringify(visible.map(resource => ({
+    type: resource.type,
+    value: resource.value,
+    accent: resource.accent,
+    label: resource.label,
+    available: systemResourceAvailable(resource),
+    summary: formatSystemResourceSummary(resource),
+  })));
+  if (signature !== dashboardResourcesSignature) {
+    dashboardResourcesSignature = signature;
+    $('#dashboardResources').innerHTML = visible.map(dashboardResourceCard).join('') || '<p class="dashboard-empty">正在读取系统资源...</p>';
+  }
   renderDashboardNetwork(snapshot);
   renderTopbarTelemetry();
 }
@@ -4167,6 +4201,8 @@ function pipelineMatchesCardFilters(pipeline, status, destinations) {
   return haystack.includes(query);
 }
 
+let pipelineTaskSummarySignature = '';
+
 function renderPipelineTaskSummary(pipelines = []) {
   const counts = pipelines.reduce((result, pipeline) => {
     const status = pipelineRuntimeStatus(pipeline);
@@ -4175,12 +4211,16 @@ function renderPipelineTaskSummary(pipelines = []) {
     if (pipelineStatusBucket(status) === 'error') result.errors += 1;
     return result;
   }, { total: 0, active: 0, errors: 0 });
+  const signature = `${counts.total}|${counts.active}|${counts.errors}`;
+  if (signature === pipelineTaskSummarySignature) return;
+  pipelineTaskSummarySignature = signature;
   const summary = $('#pipelineTaskSummary');
   if (!summary) return;
   summary.innerHTML = `
     <span><i data-lucide="layout-grid" aria-hidden="true"></i><strong>${counts.total}</strong> 个任务</span>
     <span class="is-running"><i data-lucide="radio" aria-hidden="true"></i><strong>${counts.active}</strong> 路运行</span>
     <span class="${counts.errors ? 'is-error' : ''}"><i data-lucide="triangle-alert" aria-hidden="true"></i><strong>${counts.errors}</strong> 个异常</span>`;
+  refreshIcons();
 }
 
 function updatePipelineCardRuntime(pipelines = []) {
