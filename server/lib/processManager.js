@@ -61,6 +61,7 @@ const SOURCE_FAILURE_DEBOUNCE_MS = 4 * 1000;
 const STARTUP_FALLBACK_GRACE_MS = 45 * 1000;
 const STARTUP_SOURCE_RETRY_LIMIT = 12;
 const STARTUP_SOURCE_RETRY_DELAY_MS = 1000;
+const DECKLINK_CHECK_TTL_MS = 30 * 1000;
 const FALLBACK_SWITCH_TIMEOUT_MS = 30 * 1000;
 const FALLBACK_RETRY_DELAY_MS = 3 * 1000;
 const OUTPUT_RESTART_DELAY_MS = 3 * 1000;
@@ -636,6 +637,7 @@ class ProcessManager {
     this.pendingPipelineRestarts = new Map();
     this.pendingPipelineShutdowns = new Map();
     this.outputHistory = new Map();
+    this.decklinkCheckCache = new Map();
     this.outputProcessSequence = 0;
     this.activeLogFiles = new Set();
     this.historyStore = historyStore || new MonitorHistoryStore({ rootDir });
@@ -819,10 +821,31 @@ class ProcessManager {
 
   ensureDecklinkAvailable(source) {
     if (!source || source.type !== 'capture' || source.capture && source.capture.backend !== 'decklink') return;
-    const result = this.checkDecklink(source);
+    const capture = source.capture || {};
+    const cacheKey = `${String(capture.device || '').trim()}|${String(capture.formatCode || 'auto').trim()}`;
+    const cached = this.decklinkCheckCache.get(cacheKey);
+    // 启动前同步枚举（ffmpeg -sources decklink / -list_formats）会短暂占用 DeckLink，
+    // 导致紧接着的 -f decklink -i 打开输入失败（Cannot enable video input），
+    // 进而触发 1 秒间隔重试，把启动拖慢到 3 秒以上。
+    // 因此缓存未命中时不再重复枚举，设备/格式由 FFmpeg 启动时自行校验；
+    // 缓存结果可由 /api/devices 等安全时机填充（见 refreshDecklinkCheckCache）。
+    if (!cached || this.now() - cached.at >= DECKLINK_CHECK_TTL_MS) return;
+    const result = cached.result;
     if (!result || !result.ok) {
       const diagnostic = String(result && result.diagnostic || '').trim() || '设备或输入格式检测失败';
       throw new Error(`Blackmagic DeckLink 不可用：${diagnostic}。请检查 Desktop Video 驱动、设备连接、输入制式和 FFmpeg DeckLink 支持。`);
+    }
+  }
+
+  refreshDecklinkCheckCache(source) {
+    if (!source || source.type !== 'capture' || source.capture && source.capture.backend !== 'decklink') return;
+    const capture = source.capture || {};
+    const cacheKey = `${String(capture.device || '').trim()}|${String(capture.formatCode || 'auto').trim()}`;
+    try {
+      const result = this.checkDecklink(source);
+      this.decklinkCheckCache.set(cacheKey, { at: this.now(), result });
+    } catch {
+      this.decklinkCheckCache.delete(cacheKey);
     }
   }
 

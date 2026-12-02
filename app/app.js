@@ -6942,6 +6942,237 @@ function setV4l2Status(message = '', error = false) {
   status.classList.toggle('error', Boolean(error));
 }
 
+// ===== 自定义下拉组件（替换浏览器原生 select） =====
+const customSelectInstances = new Set();
+
+function enhanceCustomSelect(selectEl) {
+  if (!selectEl || selectEl.nodeName !== 'SELECT') return null;
+  if (selectEl._customSelect) return selectEl._customSelect;
+  const parent = selectEl.parentNode;
+  if (!parent) return null;
+
+  const wrapper = document.createElement('div');
+  wrapper.className = 'custom-select';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'custom-select__button';
+  button.setAttribute('aria-haspopup', 'listbox');
+  button.setAttribute('aria-expanded', 'false');
+  button.innerHTML = '<span class="custom-select__value"></span>'
+    + '<svg class="custom-select__arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+  const panel = document.createElement('div');
+  panel.className = 'custom-select__panel';
+  panel.setAttribute('role', 'listbox');
+  panel.hidden = true;
+
+  parent.insertBefore(wrapper, selectEl);
+  wrapper.appendChild(selectEl);
+  wrapper.appendChild(button);
+  wrapper.appendChild(panel);
+
+  const checkIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+
+  function currentValue() {
+    return String(selectEl.value ?? '');
+  }
+
+  function currentLabel() {
+    const option = selectEl.options[selectEl.selectedIndex];
+    return option ? option.textContent : (currentValue() || '请选择');
+  }
+
+  function appendOption(option) {
+    const item = document.createElement('div');
+    item.className = 'custom-select__option';
+    item.setAttribute('role', 'option');
+    item.dataset.value = option.value;
+    item.innerHTML = `<span>${escapeHtml(option.textContent)}</span><span class="custom-select__check">${checkIcon}</span>`;
+    item.addEventListener('click', () => choose(option.value));
+    panel.appendChild(item);
+  }
+
+  function renderOptions() {
+    panel.innerHTML = '';
+    Array.from(selectEl.children).forEach(child => {
+      if (child.tagName === 'OPTGROUP') {
+        const label = document.createElement('div');
+        label.className = 'custom-select__group-label';
+        label.textContent = child.label;
+        panel.appendChild(label);
+        Array.from(child.children).forEach(option => {
+          if (option.tagName === 'OPTION') appendOption(option);
+        });
+      } else if (child.tagName === 'OPTION') {
+        appendOption(child);
+      }
+    });
+    if (!panel.children.length) {
+      const empty = document.createElement('div');
+      empty.className = 'custom-select__empty';
+      empty.textContent = '暂无可选项';
+      panel.appendChild(empty);
+    }
+    sync();
+  }
+
+  function sync() {
+    button.querySelector('.custom-select__value').textContent = currentLabel();
+    const value = currentValue();
+    panel.querySelectorAll('.custom-select__option').forEach(opt => {
+      opt.setAttribute('aria-selected', String(opt.dataset.value === value));
+    });
+  }
+
+  function choose(value) {
+    selectEl.value = value;
+    selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+    close();
+    sync();
+  }
+
+  function open() {
+    renderOptions();
+    panel.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    const selected = panel.querySelector('.custom-select__option[aria-selected="true"]');
+    if (selected && typeof selected.scrollIntoView === 'function') selected.scrollIntoView({ block: 'nearest' });
+  }
+
+  function close() {
+    panel.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggle() {
+    if (panel.hidden) open(); else close();
+  }
+
+  button.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    toggle();
+  });
+
+  document.addEventListener('click', event => {
+    if (!wrapper.contains(event.target)) close();
+  });
+
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+    if (descriptor && descriptor.get && descriptor.set) {
+      Object.defineProperty(selectEl, 'value', {
+        configurable: true,
+        enumerable: true,
+        get() { return descriptor.get.call(selectEl); },
+        set(value) {
+          descriptor.set.call(selectEl, value);
+          sync();
+        },
+      });
+    }
+  } catch {}
+
+  renderOptions();
+
+  const api = { selectEl, wrapper, button, panel, sync, refresh: renderOptions, close };
+  selectEl._customSelect = api;
+  customSelectInstances.add(api);
+  return api;
+}
+
+function syncCustomSelects() {
+  customSelectInstances.forEach(instance => {
+    try { instance.sync(); } catch {}
+  });
+}
+
+function enhanceCaptureSelects() {
+  [
+    '#captureBackend',
+    '#videoDevice',
+    '#audioDevice',
+    'select[name="captureResolution"]',
+    'select[name="captureFps"]',
+    '#decklinkFormatOptions',
+    'select[name="decklinkRawFormat"]',
+    'select[name="decklinkAudioChannels"]',
+  ].forEach(selector => {
+    const el = $(selector);
+    if (el && el.nodeName === 'SELECT') enhanceCustomSelect(el);
+  });
+  enhanceDecklinkDeviceCombo();
+}
+
+function enhanceDecklinkDeviceCombo() {
+  const input = $('input[name="decklinkDevice"]');
+  const datalist = $('#decklinkDeviceOptions');
+  if (!input || !datalist || input._decklinkCombo) return;
+  const label = input.closest('label');
+  if (!label) return;
+
+  const wrapper = document.createElement('div');
+  wrapper.className = 'custom-select custom-select--combo';
+  const arrowButton = document.createElement('button');
+  arrowButton.type = 'button';
+  arrowButton.className = 'custom-select__combo-arrow';
+  arrowButton.setAttribute('aria-label', '选择已发现的 DeckLink 设备');
+  arrowButton.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+  const panel = document.createElement('div');
+  panel.className = 'custom-select__panel';
+  panel.setAttribute('role', 'listbox');
+  panel.hidden = true;
+
+  label.insertBefore(wrapper, input);
+  wrapper.appendChild(input);
+  wrapper.appendChild(arrowButton);
+  wrapper.appendChild(panel);
+
+  function renderOptions() {
+    panel.innerHTML = '';
+    const options = Array.from(datalist.options || []);
+    options.forEach(option => {
+      const value = String(option.value || '').trim();
+      if (!value) return;
+      const item = document.createElement('div');
+      item.className = 'custom-select__option';
+      item.setAttribute('role', 'option');
+      item.dataset.value = value;
+      item.innerHTML = `<span>${escapeHtml(value)}</span>`;
+      item.addEventListener('click', () => {
+        input.value = value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        close();
+      });
+      panel.appendChild(item);
+    });
+    if (!panel.children.length) {
+      panel.innerHTML = '<div class="custom-select__empty">暂未发现设备，可手工输入设备名</div>';
+    }
+  }
+
+  function open() {
+    renderOptions();
+    panel.hidden = false;
+  }
+
+  function close() {
+    panel.hidden = true;
+  }
+
+  arrowButton.addEventListener('click', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (panel.hidden) open(); else close();
+  });
+
+  document.addEventListener('click', event => {
+    if (!wrapper.contains(event.target)) close();
+  });
+
+  input._decklinkCombo = { close, refresh: renderOptions };
+}
+
 function renderCaptureDeviceSelect(select, devices, selected, emptyLabel, firstOption = null) {
   if (!select) return '';
   const current = String(selected ?? select.value ?? '').trim();
@@ -6966,6 +7197,7 @@ function renderCaptureDeviceSelect(select, devices, selected, emptyLabel, firstO
   } else if (!current && select.options.length) {
     select.selectedIndex = 0;
   }
+  if (select._customSelect) select._customSelect.sync();
   return select.value;
 }
 
@@ -7014,6 +7246,7 @@ function renderDecklinkFormatOptions(formats = []) {
     deviceOptions ? `<optgroup label="设备支持格式">${deviceOptions}</optgroup>` : '',
   ].join('');
   if (Array.from(list.options).some(option => option.value === previous)) list.value = previous;
+  if (list._customSelect) list._customSelect.sync();
 }
 
 async function loadCaptureDevices({ force = false } = {}) {
@@ -8326,6 +8559,7 @@ function stopPolling() {
   }
 }
 
+enhanceCaptureSelects();
 updateInputFields();
 updateRoomEditUi();
 updatePipelineEditUi();

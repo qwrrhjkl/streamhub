@@ -8736,3 +8736,56 @@ dialog#pipelineActionDialog.pipeline-action-dialog {
   margin-top: 6px !important;
   padding-top: 16px !important;
 }
+
+/* 3B. Custom Select — 采集卡等表单下拉的自定义组件 */
+.console-app .custom-select{position:relative;display:block;width:100%}
+.console-app .custom-select__button{
+  align-items:center;background:var(--surface-solid,var(--surface));
+  border:1px solid var(--border);border-radius:10px;color:var(--text);
+  cursor:pointer;display:flex;gap:10px;justify-content:space-between;
+  min-height:40px;padding:9px 12px;text-align:left;width:100%;
+  transition:border-color .18s ease,box-shadow .18s ease,background .18s ease;
+}
+.console-app .custom-select__button:hover{border-color:var(--control)}
+.console-app .custom-select__button[aria-expanded="true"]{
+  border-color:var(--accent);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent);
+}
+.console-app .custom-select__value{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.console-app .custom-select__arrow{color:var(--muted);flex:0 0 auto;transition:transform .18s ease}
+.console-app .custom-select__button[aria-expanded="true"] .custom-select__arrow{transform:rotate(180deg)}
+.console-app .custom-select__panel{
+  background:var(--surface-solid,var(--surface));border:1px solid var(--border);
+  border-radius:10px;box-shadow:var(--ui-shadow-lift,0 8px 18px rgba(16,24,40,.12));
+  left:0;margin-top:6px;max-height:300px;overflow:auto;padding:6px;
+  position:absolute;right:0;top:100%;z-index:60;
+}
+.console-app .custom-select__group-label{
+  color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.04em;
+  padding:9px 10px 5px;text-transform:uppercase;
+}
+.console-app .custom-select__option{
+  align-items:center;border-radius:8px;color:var(--text);cursor:pointer;
+  display:flex;gap:8px;padding:9px 10px;transition:background .12s ease;
+}
+.console-app .custom-select__option:hover{background:var(--raised)}
+.console-app .custom-select__option[aria-selected="true"]{
+  background:color-mix(in srgb,var(--accent) 13%,transparent);
+  color:var(--accent);font-weight:600;
+}
+.console-app .custom-select__check{align-items:center;display:inline-flex;margin-left:auto;opacity:0}
+.console-app .custom-select__option[aria-selected="true"] .custom-select__check{opacity:1}
+.console-app .custom-select__empty{color:var(--muted);padding:12px;text-align:center}
+.console-app .custom-select--combo{display:flex;align-items:stretch}
+.console-app .custom-select--combo input{
+  background:var(--surface-solid,var(--surface));border:1px solid var(--border);
+  border-right:0;border-radius:10px 0 0 10px;color:var(--text);
+  flex:1;min-width:0;padding:9px 12px;
+}
+.console-app .custom-select--combo input:focus{outline:none;border-color:var(--accent)}
+.console-app .custom-select__combo-arrow{
+  align-items:center;background:var(--surface-solid,var(--surface));border:1px solid var(--border);
+  border-left:0;border-radius:0 10px 10px 0;color:var(--muted);cursor:pointer;
+  display:inline-flex;justify-content:center;padding:0 11px;transition:color .18s ease,background .18s ease;
+}
+.console-app .custom-select__combo-arrow:hover{background:var(--raised);color:var(--accent)}

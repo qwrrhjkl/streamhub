@@ -100,11 +100,11 @@ function fallbackEntity(prefix, id) {
   return `已删除${prefix} ${id}`;
 }
 
-function describeFile(filename, metadata = {}, store, previewLabel = '') {
+function describeFile(filename, metadata = {}, store, previewLabel = '', prebuiltIndexes = null) {
   const parsed = parseLogFilename(filename);
   if (!parsed) throw logError('日志文件名无效', 400);
   const timestamp = parsed.timestamp || new Date(Number(metadata.mtimeMs) || 0).toISOString();
-  const indexes = stateIndexes(store);
+  const indexes = prebuiltIndexes || stateIndexes(store);
   const pipeline = parsed.pipelineId && indexes.pipelines.get(parsed.pipelineId);
   const pipelineName = safeLabel(pipeline && pipeline.name, fallbackEntity('任务', parsed.pipelineId || ''));
   let displayName;
@@ -188,25 +188,48 @@ function createLogManager({
 
   function list() {
     const active = activeSet();
+    const indexes = stateIndexes(store);
     const entries = fs.existsSync(logDir) ? fs.readdirSync(logDir).filter(name => parseLogFilename(name)) : [];
-    const result = entries.map(name => {
+    const previewLabelBudget = 120;
+    let previewLabelsRead = 0;
+    const candidates = entries.map(name => {
       const file = path.join(logDir, name);
       const stats = fs.statSync(file);
       const parsed = parseLogFilename(name);
-      return describeFile(name, {
-        sizeBytes: stats.size,
-        mtimeMs: stats.mtimeMs,
-        active: active.has(path.resolve(file)),
-        protected: Boolean(parsed.protected),
-      }, store, parsed.kind === 'preview' ? previewLabel(file) : '');
+      return { name, file, stats, parsed, active: active.has(path.resolve(file)) };
+    });
+    candidates.sort((a, b) => b.stats.mtimeMs - a.stats.mtimeMs || b.name.localeCompare(a.name));
+    const result = candidates.map(item => {
+      let label = '';
+      if (item.parsed.kind === 'preview' && previewLabelsRead < previewLabelBudget) {
+        label = previewLabel(item.file);
+        previewLabelsRead += 1;
+      }
+      return describeFile(item.name, {
+        sizeBytes: item.stats.size,
+        mtimeMs: item.stats.mtimeMs,
+        active: item.active,
+        protected: Boolean(item.parsed.protected),
+      }, store, label, indexes);
     });
     return result.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp) || b.file.localeCompare(a.file));
   }
 
   function read(filename) {
     const file = filePath(filename);
-    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw logError('日志文件不存在', 404);
-    return sanitizeLogContent(fs.readFileSync(file, 'utf8').slice(-20000));
+    let stats = null;
+    try { stats = fs.statSync(file); } catch { stats = null; }
+    if (!stats || !stats.isFile()) throw logError('日志文件不存在', 404);
+    const readSize = Math.min(stats.size, 20000);
+    if (readSize <= 0) return '';
+    const fd = fs.openSync(file, 'r');
+    try {
+      const buffer = Buffer.alloc(readSize);
+      fs.readSync(fd, buffer, 0, readSize, stats.size - readSize);
+      return sanitizeLogContent(buffer.toString('utf8'));
+    } finally {
+      fs.closeSync(fd);
+    }
   }
 
   function remove(filename) {
