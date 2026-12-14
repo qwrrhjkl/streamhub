@@ -65,6 +65,7 @@ const DECKLINK_CHECK_TTL_MS = 30 * 1000;
 const FALLBACK_SWITCH_TIMEOUT_MS = 30 * 1000;
 const FALLBACK_RETRY_DELAY_MS = 3 * 1000;
 const OUTPUT_RESTART_DELAY_MS = 3 * 1000;
+const LOG_FINALIZE_TIMEOUT_MS = 30 * 1000;
 const FPS_SPIKE_CAP_MULTIPLIER = 1.5;
 
 const COPY_ENCODER_METRIC_KEYS = [
@@ -641,6 +642,7 @@ class ProcessManager {
     this.decklinkCheckCache = new Map();
     this.outputProcessSequence = 0;
     this.activeLogFiles = new Set();
+    this.closingLogSessions = new Set();
     this.historyStore = historyStore || new MonitorHistoryStore({ rootDir });
     this.historyQueryCoordinator = historyQueryCoordinator || new MonitorHistoryQueryCoordinator({
       historyDir: path.join(rootDir, 'data', 'monitor-history'),
@@ -788,8 +790,39 @@ class ProcessManager {
     session.logWriters.clear();
   }
 
+  finalizeRunLogsAfter(session, shutdowns = []) {
+    if (!session) return Promise.resolve([]);
+    this.closingLogSessions.add(session);
+    let timeout = null;
+    const deadline = new Promise(resolve => {
+      timeout = this.scheduleTimeout(() => resolve([]), LOG_FINALIZE_TIMEOUT_MS);
+      if (timeout && typeof timeout.unref === 'function') timeout.unref();
+    });
+    return Promise.race([
+      Promise.allSettled(Array.isArray(shutdowns) ? shutdowns : []),
+      deadline,
+    ]).finally(() => {
+      if (timeout) this.clearScheduledTimeout(timeout);
+      try { this.finalizeRunLogs(session); } finally {
+        this.closingLogSessions.delete(session);
+      }
+    });
+  }
+
   getActiveLogFiles() {
-    return Array.from(this.activeLogFiles);
+    const files = new Set();
+    const sessions = new Set(this.closingLogSessions);
+    for (const session of this.sessions.values()) {
+      if (!['stopped', 'error'].includes(session && session.status)) sessions.add(session);
+    }
+    for (const session of sessions) {
+      for (const writer of session && session.logWriters && session.logWriters.values() || []) {
+        if (writer && typeof writer.currentFile === 'string' && writer.currentFile) {
+          files.add(writer.currentFile);
+        }
+      }
+    }
+    return Array.from(files);
   }
 
   ensureNvencAvailable() {
@@ -1832,6 +1865,8 @@ class ProcessManager {
     session.intentionalStop = true;
     this.clearFallbackRecovery(session);
     const shutdowns = this.stopSessionProcesses(session);
+    this.finalizePipelineRun(session, { stopMode: 'discard', outcome: 'restarted' });
+    const shutdownPromise = this.finalizeRunLogsAfter(session, shutdowns);
     session.status = 'stopped';
     this.sessions.delete(pipelineId);
     this.store.patch('pipelines', pipelineId, {
@@ -1841,7 +1876,7 @@ class ProcessManager {
 
     const token = {};
     this.pendingPipelineRestarts.set(pipelineId, token);
-    token.promise = Promise.allSettled(shutdowns).then(() => {
+    token.promise = shutdownPromise.then(() => {
       if (this.pendingPipelineRestarts.get(pipelineId) !== token) return;
       this.pendingPipelineRestarts.delete(pipelineId);
       try {
@@ -1864,8 +1899,10 @@ class ProcessManager {
     if (relayBuffer && typeof relayBuffer.discard === 'function') {
       relayBuffer.discard();
     }
-    this.stopSourceProcess(session);
-    this.stopOutputProcesses(session);
+    const shutdowns = this.stopSourceProcess(session);
+    shutdowns.push(...this.stopOutputProcesses(session));
+    this.finalizePipelineRun(session, { stopMode: 'discard', outcome: 'error' });
+    this.finalizeRunLogsAfter(session, shutdowns);
     session.status = 'error';
     session.lastSourceError = `直播延时缓冲失败：${String(error && error.message || error || '未知错误')}`;
     this.store.patch('pipelines', session.pipelineId, {
@@ -2055,7 +2092,9 @@ class ProcessManager {
         this.scheduleFallbackRetry(session);
         return;
       }
-      this.stopSessionProcesses(session);
+      const shutdowns = this.stopSessionProcesses(session);
+      this.finalizePipelineRun(session, { stopMode: 'discard', outcome: 'error' });
+      this.finalizeRunLogsAfter(session, shutdowns);
       session.status = 'error';
       session.lastSourceError = '黑屏静音回退启动失败，请检查编码器和输出配置';
       this.store.patch('pipelines', session.pipelineId, { status: 'error' });
@@ -2118,6 +2157,9 @@ class ProcessManager {
         this.store.patch('pipelines', session.pipelineId, { status: 'fallback' });
         this.scheduleFallbackRecovery(session);
       } catch {
+        const shutdowns = this.stopSessionProcesses(session);
+        this.finalizePipelineRun(session, { stopMode: 'discard', outcome: 'error' });
+        this.finalizeRunLogsAfter(session, shutdowns);
         session.status = 'error';
         session.lastSourceError = '黑屏静音回退启动失败，请检查编码器和输出配置';
         this.store.patch('pipelines', session.pipelineId, { status: 'error' });
@@ -2176,7 +2218,9 @@ class ProcessManager {
     this.clearSourceFailureDebounce(session);
     if (session.source.type === 'fallback') {
       this.clearFallbackRecovery(session);
-      this.stopSessionProcesses(session);
+      const shutdowns = this.stopSessionProcesses(session);
+      this.finalizePipelineRun(session, { stopMode: 'discard', outcome: 'error' });
+      this.finalizeRunLogsAfter(session, shutdowns);
       session.status = 'error';
       session.lastSourceError = '黑屏静音回退进程已结束，请检查编码器和输出配置';
       this.store.patch('pipelines', session.pipelineId, { status: 'error' });
@@ -2306,7 +2350,8 @@ class ProcessManager {
       this.startSessionProcesses(session);
     } catch (error) {
       session.intentionalStop = true;
-      this.stopSessionProcesses(session);
+      const shutdowns = this.stopSessionProcesses(session);
+      this.finalizeRunLogsAfter(session, shutdowns);
       this.sessions.delete(pipelineId);
       throw error;
     }
@@ -2644,8 +2689,7 @@ class ProcessManager {
     this.finalizePipelineRun(session, { stopMode: mode });
     const delayedShutdown = Boolean(this.relayBufferFor(session));
     const shutdowns = this.stopSessionProcesses(session);
-    const shutdownPromise = Promise.allSettled(shutdowns);
-    shutdownPromise.finally(() => this.finalizeRunLogs(session));
+    const shutdownPromise = this.finalizeRunLogsAfter(session, shutdowns);
     if (delayedShutdown) {
       const token = {};
       this.pendingPipelineShutdowns.set(pipelineId, token);
@@ -3040,4 +3084,9 @@ class ProcessManager {
   }
 }
 
-module.exports = { ProcessManager, sourceFailureFallbackDelay, effectiveOutputFps };
+module.exports = {
+  LOG_FINALIZE_TIMEOUT_MS,
+  ProcessManager,
+  sourceFailureFallbackDelay,
+  effectiveOutputFps,
+};

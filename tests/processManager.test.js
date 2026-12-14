@@ -5,7 +5,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 
-const { ProcessManager, sourceFailureFallbackDelay, effectiveOutputFps } = require('../server/lib/processManager');
+const {
+  LOG_FINALIZE_TIMEOUT_MS,
+  ProcessManager,
+  sourceFailureFallbackDelay,
+  effectiveOutputFps,
+} = require('../server/lib/processManager');
 
 test('effectiveOutputFps folds recent network drop rate into delivered fps', () => {
   assert.equal(effectiveOutputFps({ measuredFps: 60, dropRatePercent: 0 }, { fps: 60 }), 60);
@@ -143,6 +148,54 @@ function createManager(state, rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 's
     ...options,
   });
 }
+
+test('active log files are derived from live sessions instead of stale bookkeeping', () => {
+  const manager = createManager({ settings: {}, rooms: [], sources: [], destinations: [], pipelines: [] });
+  const staleFile = path.join(manager.logDir, 'pipe-stale-relay-20261203T112506Z.log');
+  const liveFile = path.join(manager.logDir, 'pipe-live-relay-20261214T010000Z.log');
+  manager.activeLogFiles.add(staleFile);
+  manager.sessions.set('pipe-live', {
+    status: 'running',
+    logWriters: new Map([['pipe-live-relay', { currentFile: liveFile }]]),
+  });
+
+  assert.deepEqual(manager.getActiveLogFiles(), [liveFile]);
+
+  manager.sessions.get('pipe-live').status = 'stopped';
+  assert.deepEqual(manager.getActiveLogFiles(), []);
+});
+
+test('log finalization has a deadline when a shutdown promise never settles', async () => {
+  let timeoutCallback = null;
+  let timeoutDelay = 0;
+  let cleared = null;
+  let finalized = 0;
+  const session = { logWriters: new Map() };
+  const fakeManager = {
+    closingLogSessions: new Set(),
+    scheduleTimeout(callback, delay) {
+      timeoutCallback = callback;
+      timeoutDelay = delay;
+      return { unref() {} };
+    },
+    clearScheduledTimeout(handle) { cleared = handle; },
+    finalizeRunLogs(target) {
+      assert.equal(target, session);
+      finalized += 1;
+    },
+  };
+  const neverSettles = new Promise(() => {});
+
+  const completion = ProcessManager.prototype.finalizeRunLogsAfter.call(fakeManager, session, [neverSettles]);
+  assert.equal(fakeManager.closingLogSessions.has(session), true);
+  assert.equal(timeoutDelay, LOG_FINALIZE_TIMEOUT_MS);
+  timeoutCallback();
+  await completion;
+
+  assert.equal(finalized, 1);
+  assert.equal(fakeManager.closingLogSessions.has(session), false);
+  assert.ok(cleared);
+});
 
 test('spawnFFmpeg uses the configured deployment binary', () => {
   let invocation;
