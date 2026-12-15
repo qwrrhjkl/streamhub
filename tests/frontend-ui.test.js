@@ -77,6 +77,15 @@ test('approved A5 login markup gates the console and exposes an accessible user 
   assert.doesNotMatch(html, /注册|连接 IP|LIVE OPERATIONS GATEWAY|SYSTEM READY|CONTROL PLANE ONLINE/);
 });
 
+test('theme control only exposes the topbar day and night toggle', () => {
+  assert.match(html, /id="themeToggle"[^>]+aria-pressed="false"/);
+  assert.match(app, /const THEME_STORAGE_KEY = 'streamhub-console-theme'/);
+  assert.match(app, /theme === 'night' \? 'night' : 'day'/);
+  assert.doesNotMatch(html, /sakuraSchemeWidget|sakuraSkinMenu|sakuraSchemeTrigger|SCHEME TOOL|data-sakura-skin/);
+  assert.doesNotMatch(app, /streamhub-sakura-skin|initializeAmbientCanvas|consoleAmbientCanvas|dataset\.sakuraSkin/);
+  assert.doesNotMatch(css, /\.sakura-scheme-widget|\.sakura-scheme-trigger|\.sakura-skin-menu|\.console-ambient-canvas/);
+});
+
 test('settings are grouped into tabs and the security audit feature is absent', () => {
   for (const id of [
     'settingsTabAccount', 'settingsTabUsers', 'settingsTabSystem', 'settingsTabNetwork', 'settingsTabStorage',
@@ -297,7 +306,7 @@ test('pipeline editor is modular and card monitoring is bounded and visibility-a
   assert.match(appFunctionSource('syncPipelineCardMonitors'), /IntersectionObserver/);
   assert.match(appFunctionSource('startPipelineCardMonitor'), /monitor:\s*true/);
   assert.match(appFunctionSource('renderPipelineCardMonitor'), /1 fps 低负载监看/);
-  assert.match(appFunctionSource('pipelineCardMonitorMessage'), /暂无输入源/);
+  assert.match(appFunctionSource('pipelineCardMonitorMessage'), /暂无输入信号/);
   assert.match(css, /@media\(max-width:900px\)[\s\S]*\.pipeline-editor-nav\{[^}]*flex-direction:row/);
 });
 
@@ -344,17 +353,17 @@ test('pipeline input validation rejects stale, disabled, and incomplete inputs i
   assert.equal(context.validatePipelineInput(fields({ inputType: 'legacy', sourceId: 'source-ok' })), '');
   assert.match(context.validatePipelineInput(fields({ inputType: 'legacy', sourceId: 'source-off' })), /已启用的已保存输入源/);
   assert.match(context.validatePipelineInput(fields({ inputType: 'url', url: '  ' })), /URL 输入地址/);
-  assert.match(context.validatePipelineInput(fields({ inputType: 'file', filePath: '' })), /视频文件路径/);
+  assert.match(context.validatePipelineInput(fields({ inputType: 'file', mediaId: '' })), /视频素材/);
   assert.match(context.validatePipelineInput(fields({ inputType: 'capture', videoDevice: '' })), /视频设备/);
   assert.equal(context.validatePipelineInput(fields({ inputType: 'capture', videoDevice: '/dev/video0' })), '');
 
   const submitStart = app.indexOf("$('#pipelineForm').addEventListener('submit'");
   const submitEnd = app.indexOf("$('#destinationForm').addEventListener('submit'", submitStart);
   const submitHandler = app.slice(submitStart, submitEnd);
-  assert.ok(submitHandler.indexOf('validatePipelineInput(fd)') < submitHandler.indexOf('syncEncodingControls'));
-  assert.ok(submitHandler.indexOf('validatePipelineInput(fd)') < submitHandler.indexOf('await api('));
+  assert.ok(submitHandler.indexOf('validatePipelineInput(fd, state, editingPipelineId)') < submitHandler.indexOf('syncEncodingControls'));
+  assert.ok(submitHandler.indexOf('validatePipelineInput(fd, state, editingPipelineId)') < submitHandler.indexOf('await api('));
 
-  const startHandler = appFunctionSource('startPipeline');
+  const startHandler = appFunctionSource('startPipeline(');
   assert.ok(startHandler.indexOf('validatePipelineInput') < startHandler.indexOf('pipelineEncodingValidationError'));
   assert.ok(startHandler.indexOf('validatePipelineInput') < startHandler.indexOf('await api('));
 });
@@ -403,8 +412,8 @@ test('reference selects preserve valid values and mark stale edit references', (
   assert.equal(select.value, '');
   assert.doesNotMatch(select.innerHTML, /原引用已不存在/);
 
-  assert.match(appFunctionSource('renderRooms'), /replaceReferenceOptions\([^;]+Boolean\(editingPipelineId\)\)/);
-  assert.match(appFunctionSource('renderPipelineFormOptions'), /replaceReferenceOptions\([^;]+Boolean\(editingPipelineId\)\)/);
+  assert.match(appFunctionSource('renderRooms'), /renderPipelineInputReferences/);
+  assert.match(appFunctionSource('renderPipelineInputReferences'), /option.disabled = Boolean\(conflict\)/);
 });
 
 test('pipeline form generation owns async overlay and submit results', () => {
@@ -994,7 +1003,114 @@ test('desktop sidebar can collapse persistently without changing mobile navigati
   assert.match(css, /\.console-app\.sidebar-collapsed \.console-topbar\{padding-left:64px\}/);
   assert.match(css, /\.console-app \.sidebar-toggle\{[^}]*background:#101d2e/);
   assert.match(css, /\.console-app\.sidebar-collapsed \.sidebar-toggle\{[^}]*background:var\(--ui-surface\)/);
+  assert.match(css, /\.console-app\[data-theme="day"\] \.sidebar \{[^}]*background: #0f1b28 !important/);
+  assert.match(css, /\.console-app\[data-theme="day"\]:not\(\.sidebar-collapsed\) \.sidebar-toggle:not\(:hover\)/);
+  assert.doesNotMatch(css, /data-sakura-skin="slate"/);
   assert.match(css, /@media\(max-width:1100px\)\{[\s\S]*?\.sidebar-toggle\{display:none\}/);
+});
+
+test('destructive controls remain legible in both color modes', () => {
+  assert.match(css, /\.console-app button\.danger:not\(:disabled\) \{[^}]*background: #ffe4e6 !important;[^}]*border-color: #d94a58 !important;[^}]*color: #9f1724 !important/);
+  assert.match(css, /\.console-app\[data-theme="night"\] button\.danger:not\(:disabled\) \{[^}]*background: #3b171e !important;[^}]*border-color: #b84d5a !important;[^}]*color: #ffb8c1 !important/);
+  assert.match(css, /button\.danger:not\(:disabled\) svg \{[^}]*color: currentColor !important;[^}]*stroke: currentColor !important/);
+});
+
+test('entity and pipeline cards persist long-press ordering with an explicit preview button', () => {
+  const mergeCardOrder = appFunction('mergeCardOrder');
+  const reordered = mergeCardOrder(
+    [{ id: 'pipe-a' }, { id: 'pipe-hidden' }, { id: 'pipe-b' }, { id: 'pipe-c' }],
+    ['pipe-c', 'pipe-a', 'pipe-b'],
+  );
+  assert.deepEqual(Array.from(reordered, item => item.id), ['pipe-c', 'pipe-hidden', 'pipe-a', 'pipe-b']);
+
+  const binder = appFunctionSource('bindCardReordering');
+  assert.match(app, /const CARD_REORDER_HOLD_MS = 260/);
+  assert.match(binder, /closest\('\.card-reorder-handle'\)/);
+  assert.match(binder, /\('\#consoleApp'\) \|\| document\.body/);
+  assert.match(binder, /ghost = card\.cloneNode\(true\)/);
+  assert.match(binder, /--card-reorder-scale/);
+  assert.doesNotMatch(binder, /collection [!=]==? 'pipelines'/);
+  assert.doesNotMatch(binder, /is-pipeline-reorder-source/);
+  assert.match(binder, /elementFromPoint/);
+  assert.match(binder, /persistCardOrder\(collection, reorderedIds\)/);
+  assert.match(appFunctionSource('persistCardOrder'), /\/api\/\$\{collection\}\/order/);
+
+  const rooms = appFunctionSource('renderRooms');
+  const destinations = appFunctionSource('renderDestinations');
+  const pipelines = appFunctionSource('renderPipelineCards');
+  assert.match(rooms, /data-order-id="\$\{escapeHtml\(room\.id\)\}"/);
+  assert.match(destinations, /data-order-id="\$\{escapeHtml\(d\.id\)\}"/);
+  assert.match(pipelines, /data-order-id="\$\{escapeHtml\(p\.id\)\}"/);
+  assert.match(pipelines, /<div class="pipeline-card-preview-trigger"/);
+  assert.doesNotMatch(pipelines, /<button class="pipeline-card-preview-trigger"/);
+  assert.match(pipelines, /class="pipeline-preview-open-button icon-button"[^>]+data-action="preview-pipeline"/);
+  assert.match(rooms, /class="card-reorder-handle"/);
+  assert.match(destinations, /class="card-reorder-handle"/);
+  assert.match(pipelines, /class="card-reorder-handle"/);
+  assert.match(css, /\.card-reorder-ghost \{/);
+  assert.doesNotMatch(css, /\[data-order-id\] \{\s*cursor: grab/);
+  assert.match(css, /\.console-app \.card-reorder-handle \{[^}]*cursor: grab !important/);
+  assert.match(css, /\.card-reorder-ghost \{[^}]*transform: scale\(var\(--card-reorder-scale, 0\.52\)\) !important/);
+  assert.doesNotMatch(css, /is-pipeline-reorder-source/);
+  assert.match(css, /\.pipeline-card-preview-trigger \{\s*pointer-events: none/);
+});
+
+test('pipeline input descriptions resolve local media and custom scene names', () => {
+  const { describePipelineInput } = appFunctions(['describePipelineInput'], {
+    state: {
+      rooms: [],
+      sources: [],
+      mediaAssets: [{ id: 'media-1', name: '开场视频.mp4' }],
+      scenes: [{ id: 'scene-1', name: '主舞台场景' }],
+    },
+  });
+
+  assert.equal(describePipelineInput({ input: { type: 'file', mediaId: 'media-1' } }), '本地视频：开场视频.mp4');
+  assert.equal(describePipelineInput({ input: { type: 'scene', sceneId: 'scene-1' } }), '自定义场景：主舞台场景');
+  assert.equal(describePipelineInput({ input: { type: 'file', mediaId: 'missing' } }), '本地视频：素材已不存在');
+  assert.equal(describePipelineInput({ input: { type: 'scene', sceneId: 'missing' } }), '自定义场景：场景已不存在');
+});
+
+test('capture interfaces are exclusive across distribution tasks', () => {
+  const context = appFunctions(['validatePipelineInput'], {
+    state: {
+      pipelines: [{
+        id: 'pipe-a',
+        name: '主采集任务',
+        input: { type: 'capture', capture: { backend: 'v4l2', videoDevice: '/dev/video0' } },
+      }],
+    },
+  });
+  const fields = values => ({ get: name => values[name] ?? null });
+
+  assert.match(
+    context.validatePipelineInput(fields({ inputType: 'capture', captureBackend: 'v4l2', videoDevice: '/dev/video0' })),
+    /主采集任务.*占用/,
+  );
+  assert.equal(
+    context.validatePipelineInput(
+      fields({ inputType: 'capture', captureBackend: 'v4l2', videoDevice: '/dev/video0' }),
+      context.state,
+      'pipe-a',
+    ),
+    '',
+  );
+  assert.match(appFunctionSource('renderCaptureDeviceSelect'), /option\.disabled = bound && Boolean\(conflict\)/);
+  assert.match(appFunctionSource('renderPipelineInputReferences'), /option\.disabled = Boolean\(conflict\)/);
+  assert.match(appFunctionSource('renderDecklinkDeviceOptions'), /dataset\.occupiedBy/);
+  assert.match(appFunctionSource('updateCaptureConflictFeedback'), /请选择其他接口/);
+});
+
+test('dashboard network axis spans the full ten-minute history window', () => {
+  const chart = appFunctionSource('drawDashboardNetworkChart');
+  assert.match(app, /const DASHBOARD_NETWORK_WINDOW_MS = 10 \* 60_000/);
+  assert.match(chart, /time = start \+ progress \* DASHBOARD_NETWORK_WINDOW_MS/);
+  assert.doesNotMatch(chart, /time = start \+ i \* 60_000/);
+});
+
+test('dashboard process sorting has a clear selected state', () => {
+  assert.match(css, /#view-dashboard \.process-sort-control button\[aria-pressed="true"\] \{[^}]*background: var\(--ui-signal\) !important;[^}]*color: #ffffff !important/);
+  assert.match(css, /data-theme="night"\][^}]*#view-dashboard \.process-sort-control button\[aria-pressed="true"\] \{[^}]*background: #2388d8 !important/);
 });
 
 test('distribution cards expose a recognizable bidirectional switch control', () => {
@@ -1059,16 +1175,60 @@ test('task card status buckets and compact bitrate labels are deterministic', ()
   assert.equal(context.compactBitrate(null), '--');
 });
 
-test('capture form exposes V4L2 and DeckLink backends', () => {
-  const pipelineForm = formMarkup('pipelineForm');
-  assert.match(pipelineForm, /name="captureBackend"/);
-  assert.match(pipelineForm, /value="v4l2"/);
-  assert.match(pipelineForm, /value="decklink"/);
-  assert.match(pipelineForm, /name="decklinkDevice"/);
-  assert.match(pipelineForm, /name="decklinkFormatCode"/);
-  assert.match(pipelineForm, /name="decklinkRawFormat"/);
-  assert.match(pipelineForm, /name="decklinkAudioChannels"/);
-  assert.match(pipelineForm, /id="decklinkStatus"[^>]+role="status"/);
+test('scene form exposes V4L2 and DeckLink backends', () => {
+  const sceneForm = formMarkup('sceneForm');
+  const task = formMarkup('pipelineForm');
+  assert.match(task, /name="sceneId"/);
+  assert.doesNotMatch(task, /name="(?:captureBackend|roomId|url|mediaId)"/);
+  assert.doesNotMatch(html, /sceneStageMonitor/);
+  assert.match(sceneForm, /id="previewSceneInputBtn"/);
+  for (const type of ['room', 'capture', 'playlist', 'stream']) assert.ok(sceneForm.includes(`data-scene-source-type="${type}"`));
+  assert.match(sceneForm, /name="captureBackend"/);
+  assert.match(sceneForm, /value="v4l2"/);
+  assert.match(sceneForm, /value="decklink"/);
+  assert.match(sceneForm, /name="decklinkDevice"/);
+  assert.match(sceneForm, /name="decklinkFormatCode"/);
+  assert.match(sceneForm, /name="decklinkRawFormat"/);
+  assert.match(sceneForm, /name="decklinkAudioChannels"/);
+  assert.match(sceneForm, /id="decklinkStatus"[^>]+role="status"/);
+});
+
+test('scene tasks validate their referenced capture, room and media inputs', () => {
+  const state = {
+    scenes: [
+      { id: 'cam', sourceType: 'capture', capture: { backend: 'decklink', device: 'Duo 1' } },
+      { id: 'other', sourceType: 'capture', capture: { backend: 'decklink', device: 'DUO 1' } },
+      { id: 'room', sourceType: 'room', roomId: 'disabled' },
+      { id: 'video', sourceType: 'playlist', playlist: ['clip'] },
+    ],
+    rooms: [{ id: 'disabled', enabled: false }],
+    mediaAssets: [{ id: 'clip' }],
+    pipelines: [{ id: 'p', name: 'PGM', input: { type: 'scene', sceneId: 'cam' } }],
+  };
+  const ctx = appFunctions(['validatePipelineInput', 'sceneInput', 'pipelineInputValues', 'findScene',
+    'normalizeEncodingInput', 'resolveEncodingMode'], { state });
+  const validate = (sceneId, id) => ctx.validatePipelineInput({ inputType: 'scene', sceneId }, state, id);
+  assert.match(validate('other'), /PGM/);
+  assert.equal(validate('cam', 'p'), '');
+  assert.match(validate('room'), /直播间/);
+  assert.equal(validate('video'), '');
+  for (const sceneId of ['cam', 'video']) {
+    const input = ctx.normalizeEncodingInput({ type: 'scene', sceneId });
+    assert.equal(ctx.resolveEncodingMode('auto', input, false), 'nvenc');
+  }
+});
+
+test('legacy capture can be saved as a draft scene but cannot be opened twice', () => {
+  const capture = { backend: 'v4l2', videoDevice: '/dev/video0' };
+  const scene = { id: 'new', sourceType: 'capture', capture };
+  const state = { scenes: [scene], pipelines: [{ id: 'old', name: 'PGM', input: { type: 'capture', capture } }] };
+  const ctx = appFunctions(['sceneInputError', 'sceneInput', 'pipelineInputValues', 'validatePipelineInput'],
+    { state, sceneOwnerId: () => '' });
+  assert.equal(ctx.sceneInputError(scene), '');
+  assert.match(ctx.sceneInputError(scene, { preview: true }), /PGM/);
+  const fields = { inputType: 'scene', sceneId: 'new' };
+  assert.equal(ctx.validatePipelineInput(fields, state, 'old'), '');
+  assert.match(ctx.validatePipelineInput(fields, state, 'second'), /占用/);
 });
 
 test('capture payload serializes DeckLink and preserves the V4L2 default', () => {
@@ -1122,8 +1282,9 @@ test('DeckLink field visibility and discovery use the system device select', () 
   assert.match(appFunctionSource('updateCaptureBackendFields'), /dataset\.captureBackend/);
   assert.match(appFunctionSource('loadCaptureDevices'), /\/api\/devices/);
   assert.match(appFunctionSource('loadDecklinkFormats'), /decklinkDevice=/);
-  assert.match(html, /<select[^>]+name="decklinkDevice"/);
-  assert.match(appFunctionSource('renderDecklinkDeviceOptions'), /renderCaptureDeviceSelect/);
+  assert.match(html, /<input[^>]+name="decklinkDevice" list="decklinkDeviceOptions"/);
+  assert.match(appFunctionSource('renderDecklinkDeviceOptions'), /occupiedBy/);
+  assert.match(appFunctionSource('enhanceDecklinkDeviceCombo'), /aria-disabled/);
   assert.match(css, /\[hidden\]\s*\{[^}]*display:none!important/);
 });
 
@@ -1593,9 +1754,9 @@ test('input preview reuses the live form payload and releases its stream on clos
   assert.match(app, /watchdogTimer: null/);
   assert.match(app, /recoveryAttempts: 0/);
   const buildPreviewRequest = appFunctionSource('buildPreviewRequest');
-  assert.match(buildPreviewRequest, /const request = buildPipelineInput\(form\)/);
-  assert.match(buildPreviewRequest, /input\.type === 'file' && input\.mediaId/);
-  assert.match(buildPreviewRequest, /return request/);
+  assert.match(buildPreviewRequest, /return buildPipelineInput\(form\)/);
+  assert.match(appFunctionSource('buildPipelineInput'), /type: 'scene', sceneId: form.elements.sceneId.value/);
+  assert.match(appFunctionSource('previewSceneInput'), /openInputPreview\(\{ scene, index/);
   assert.match(app, /async function openInputPreview\(/);
   assert.match(app, /await api\('\/api\/previews', \{[\s\S]*method: 'POST'/);
   assert.match(app, /\/api\/previews\/\$\{encodeURIComponent\(preview\.id\)\}\/stream/);
@@ -1616,9 +1777,69 @@ test('input preview reuses the live form payload and releases its stream on clos
   assert.match(app, /addEventListener\('loadeddata', clearInputPreviewVideoWatchdog\)/);
 });
 
+test('a paused live preview keeps its session and only a real stall triggers recovery', () => {
+  let now = 0;
+  let tick;
+  let retries = 0;
+  const video = { currentTime: 2, paused: true, buffered: { length: 0 } };
+  const { monitorLiveProgress } = appFunctions(['monitorLiveProgress'], {
+    inputPreviewState: { id: 'on-air' }, document: { hidden: false }, $: () => ({ open: true }),
+    performance: { now: () => now }, clearInterval() {}, setInterval(fn) { tick = fn; },
+    recoverInputPreview() { retries++; },
+  });
+  monitorLiveProgress(video, 'on-air');
+  now = 6000;
+  tick();
+  assert.equal(retries, 0);
+  video.paused = false;
+  now = 6500;
+  video.currentTime += 0.5;
+  tick();
+  now += 2000;
+  tick();
+  assert.equal(retries, 0);
+  now += 3500;
+  tick();
+  assert.equal(retries, 1);
+});
+
+test('recovery retries a replacement that never plays, then offers manual retry', async () => {
+  const inputPreviewState = { id: 'old', pipelineId: 'task', recoveryAttempts: 0 };
+  const waiting = Promise.withResolvers();
+  const video = { currentTime: 1, muted: true };
+  let last;
+  const { recoverInputPreview } = appFunctions(['recoverInputPreview'], {
+    inputPreviewState, inputPreviewAudioMeterState: {},
+    $: selector => selector === '#inputPreviewVideo' ? video : { open: true },
+    clearInputPreviewVideoWatchdog() {}, clearInputPreviewPoll() {}, stopInputPreviewAudioMeter() {},
+    renderInputPreview(preview) { last = preview; },
+    async releaseInputPreview() { inputPreviewState.id = inputPreviewState.pipelineId = ''; },
+    openPipelinePreview(id) {
+      inputPreviewState.pipelineId = id;
+      inputPreviewState.id = 'retry-' + inputPreviewState.recoveryAttempts;
+      video.currentTime = 0;
+      video.muted = false;
+      return waiting.promise;
+    },
+  });
+  const first = recoverInputPreview();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(inputPreviewState.id, 'retry-1');
+  const second = recoverInputPreview();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(inputPreviewState.id, 'retry-2');
+  assert.equal(inputPreviewState.restoreMuted, true);
+  await recoverInputPreview();
+  assert.equal(last.state, 'failed');
+  assert.equal(inputPreviewState.pipelineId, 'task');
+  assert.equal(inputPreviewState.id, '');
+  waiting.resolve();
+  await Promise.all([first, second]);
+});
+
 test('form input preview releases the edited task card monitor before opening capture hardware', () => {
   const source = appFunctionSource('openInputPreview');
-  assert.match(source, /const cardMonitorPipelineId = editingPipelineId \|\| ''/);
+  assert.match(source, /const cardMonitorPipelineId = draft \? draft.owner : editingPipelineId \|\| ''/);
   assert.match(source, /await releasePipelineCardMonitor\(cardMonitorPipelineId\)/);
   assert.ok(
     source.indexOf('await releasePipelineCardMonitor(cardMonitorPipelineId)')
@@ -1907,4 +2128,29 @@ test('log selection downloads its per-run PDF and preserves raw-log deletion', (
   assert.match(html, /id="downloadLogReportBtn"[^>]+disabled/);
   assert.match(html, /id="deleteLogBtn"[^>]+disabled/);
   assert.doesNotMatch(html, /id="reportSelect"|id="downloadLogBtn"/);
+});
+
+test('overview keeps ten minutes of one-second samples and merges overlapping history', () => {
+  const { mergeDashboardNetworkHistory } = appFunctions(['mergeDashboardNetworkHistory'], { DASHBOARD_NETWORK_WINDOW_MS: 600000 });
+  const points = Array.from({ length: 710 }, (_, i) => ({ time: i * 1000, receive: i, send: i }));
+  const merged = mergeDashboardNetworkHistory(points, [{ time: 708200, receive: 42, send: 5 }], 709000);
+  assert.equal(merged.length, 601);
+  assert.equal(merged.at(-1).time - merged[0].time, 600000);
+  assert.equal(merged.at(-2).receive, 42);
+});
+
+test('a take returns the former PGM to preview without closing the program monitor', async () => {
+  const s = { pipelineId: 'task', program: { kind: 'original', sceneId: 'a' }, sceneId: 'b', revision: 0, selection: 0 };
+  let next;
+  const { switchSceneToProgram } = appFunctions(['switchSceneToProgram', 'programSceneId', 'createSceneSwitchRequest'], {
+    studioSwitcherState: s, state: {}, clearTimeout, $: () => ({}), switcherPipeline: () => ({}),
+    switcherScene: () => ({ id: 'b', name: 'B' }), renderSwitcherSceneOptions() {},
+    async releaseScenePreviewSession() {}, async api() { return { kind: 'scene', sceneId: 'b' }; },
+    async refreshSwitcherState(session, id) { next = id; },
+  });
+  await switchSceneToProgram();
+  assert.equal(next, 'a');
+  assert.equal(s.program.sceneId, 'b');
+  assert.equal(s.busy, false);
+  assert.doesNotMatch(html, /restoreProgramBtn|switcherSceneSelect/);
 });

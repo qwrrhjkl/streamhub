@@ -33,24 +33,59 @@ function normalizeWatermarks(value) {
   });
 }
 
+function normalizeSceneCapture(value) {
+  const capture = isPlainObject(value) ? value : {};
+  const backend = String(capture.backend || 'v4l2').trim().toLowerCase();
+  if (backend === 'decklink') {
+    const device = String(capture.device || '').trim();
+    const formatCode = String(capture.formatCode || 'auto').trim();
+    const rawFormat = String(capture.rawFormat || 'uyvy422').toLowerCase();
+    const audioChannels = Number(capture.audioChannels ?? 2);
+    if (!device) throw validationError('请选择 DeckLink 设备');
+    if (!formatCode || !['auto', 'uyvy422', 'yuv422p10', 'argb', 'bgra', 'rgb10'].includes(rawFormat)
+      || ![2, 8, 16].includes(audioChannels)) throw validationError('请检查 DeckLink 输入格式和音频声道');
+    return { backend, device, formatCode, rawFormat, audioChannels };
+  }
+  const videoDevice = String(capture.videoDevice || '').trim();
+  const audioDevice = String(capture.audioDevice || 'disabled').trim();
+  const resolution = String(capture.resolution || '1920x1080');
+  const fps = String(capture.fps || '59.94');
+  if (backend !== 'v4l2' || !videoDevice || !/^\d+x\d+$/.test(resolution)
+    || !Number.isFinite(Number(fps)) || Number(fps) <= 0) throw validationError('请检查视频设备、采集分辨率和帧率');
+  return { backend, videoDevice, audioDevice, resolution, fps };
+}
+
 function normalizeScene(payload = {}, state = {}, existing = null) {
   if (!isPlainObject(payload)) throw validationError('Scene payload must be an object');
   const name = String(payload.name ?? (existing && existing.name) ?? '').trim();
   if (!name) throw validationError('Scene name is required');
   const sourceType = String(payload.sourceType ?? (existing && existing.sourceType) ?? 'playlist').toLowerCase();
-  if (!['playlist', 'stream'].includes(sourceType)) {
-    throw validationError('Scene sourceType must be playlist or stream');
+  if (!['playlist', 'stream', 'room', 'capture'].includes(sourceType)) {
+    throw validationError('请选择有效的场景视频源');
   }
 
   const normalized = {
     ...(existing ? clone(existing, {}) : {}),
     name,
     sourceType,
-    loop: true,
+    loop: sourceType !== 'playlist' || (payload.loop ?? existing?.loop) !== false,
+    roomId: '',
+    capture: null,
     watermarks: normalizeWatermarks(payload.watermarks ?? (existing && existing.watermarks)),
   };
 
-  if (sourceType === 'playlist') {
+  if (sourceType === 'room' || sourceType === 'capture') {
+    normalized.stream = null;
+    normalized.playlist = [];
+    if (sourceType === 'room') {
+      normalized.roomId = String(payload.roomId ?? existing?.roomId ?? '').trim();
+      if (!(state.rooms || []).some(room => room.id === normalized.roomId && room.enabled !== false)) {
+        throw validationError('请选择有效且已启用的本地直播间');
+      }
+    } else {
+      normalized.capture = normalizeSceneCapture(payload.capture ?? existing?.capture);
+    }
+  } else if (sourceType === 'playlist') {
     const playlist = clone(payload.playlist ?? (existing && existing.playlist), []);
     if (!Array.isArray(playlist) || !playlist.length) {
       throw validationError('Scene video playlist requires at least one item');

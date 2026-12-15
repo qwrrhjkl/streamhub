@@ -632,9 +632,19 @@ test('preview builders keep full preview at source frame rate and use low-load c
   assert.equal(withAudio[withAudio.indexOf('-ac') + 1], '2');
   assert.deepEqual(mappedStreams(relayMp4), ['0:v:0?', '0:a:0?']);
   assert.equal(relayMp4[relayMp4.indexOf('-c:v') + 1], 'libx264');
-  assert.match(relayMp4[relayMp4.indexOf('-vf') + 1], /^scale=.*1280/);
+  const pgm = buildRelayPreviewArgs(createPreviewMirrorChannel('pipe-pgm'), {
+    format: 'mp4', audio: true, copyVideo: true,
+  });
+  assert.equal(pgm[pgm.indexOf('-c:v') + 1], 'copy');
+  for (const args of [withAudio, relayMp4, pgm]) {
+    assert.equal(args.includes('-vf'), false);
+    assert.equal(args.includes('-r'), false);
+    assert.equal(args.includes('-s'), false);
+    assert.equal(args.includes('-fpsmax'), false);
+  }
+  assert.equal(withAudio[withAudio.indexOf('-fps_mode') + 1], 'passthrough');
   assert.equal(relayMp4[relayMp4.indexOf('-probesize') + 1], '5000000');
-  assert.equal(relayMp4[relayMp4.indexOf('-analyzeduration') + 1], '5000000');
+  assert.equal(relayMp4[relayMp4.indexOf('-analyzeduration') + 1], '2000000');
   assert.equal(relayMonitor[relayMonitor.indexOf('-probesize') + 1], '1048576');
   assert.equal(relayMonitor[relayMonitor.indexOf('-analyzeduration') + 1], '1000000');
 });
@@ -813,7 +823,7 @@ test('buildSharedRelayArgs composes ordered watermarks before a prepared slidesh
   assert.equal(args[args.indexOf('-preset') + 1], 'superfast');
 });
 
-test('file and playlist sources reset audio and video timelines before slideshow overlays', () => {
+test('file and playlist sources preserve track offsets with and without slideshow overlays', () => {
   const channels = createRelayChannels('pipe-a', [{ id: 'dest-1' }]);
   const sources = [
     { type: 'file', path: '/tmp/source.mp4', loop: true },
@@ -832,8 +842,9 @@ test('file and playlist sources reset audio and video timelines before slideshow
     });
     const filter = args[args.indexOf('-filter_complex') + 1];
 
-    assert.match(filter, /\[0:v\]fps=59\.94,settb=AVTB,setpts=PTS-STARTPTS\[source0\]/);
-    assert.equal(args[args.indexOf('-filter:a:0') + 1], 'asetpts=PTS-STARTPTS');
+    assert.ok(filter.includes('[0:v]fps=59.94:start_time=0,scale=1920:1080,setsar=1,settb=AVTB[source0]'));
+    assert.ok(filter.includes('settb=AVTB,setpts=N/(59.94*TB)[layerInput0]'));
+    assert.equal(args[args.indexOf('-filter:a:0') + 1], 'aresample=async=1:first_pts=0');
 
     const withoutOverlays = buildSharedRelayArgs(source, channels, {
       live: { videoEncoder: 'h264_nvenc', audioEncoder: 'aac', bitrateKbps: 6000 },
@@ -841,9 +852,9 @@ test('file and playlist sources reset audio and video timelines before slideshow
       watermarks: [],
     });
     const plainFilter = withoutOverlays[withoutOverlays.indexOf('-filter_complex') + 1];
-    assert.match(plainFilter, /setpts=PTS-STARTPTS\[source0\]/);
+    assert.ok(plainFilter.includes('[0:v]fps=59.94:start_time=0,settb=AVTB[source0]'));
     assert.match(plainFilter, /format=yuv420p\[vout\]/);
-    assert.equal(withoutOverlays[withoutOverlays.indexOf('-filter:a:0') + 1], 'asetpts=PTS-STARTPTS');
+    assert.equal(withoutOverlays[withoutOverlays.indexOf('-filter:a:0') + 1], 'aresample=async=1:first_pts=0');
   }
 });
 

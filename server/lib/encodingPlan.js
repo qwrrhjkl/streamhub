@@ -79,7 +79,7 @@ function resolveEncodingPlan(source = {}, settings = {}, options = {}) {
   const hasVisualProcessing = visualProcessingActive(settings);
 
   if (requestedVideoEncoder === 'auto') {
-    if (isCapture || isLocalMedia) {
+    if (isCapture || isLocalMedia || (source.sceneId && source.type === 'pull')) {
       return nvencAvailable
         ? createPlan('auto', 'h264_nvenc', 'aac', 'nvenc')
         : createPlan('auto', 'libx264', 'aac', 'cpu');

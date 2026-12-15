@@ -1,7 +1,28 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { checkNvencAvailability, detectEncoderCapabilities } = require('../server/lib/encoderCapabilities');
+const { checkNvencAvailability, detectEncoderCapabilities, createEncoderCapabilityProbe } = require('../server/lib/encoderCapabilities');
+
+test('HTTP encoder detection yields during checks, shares in-flight requests and refreshes after completion', async () => {
+  const calls = [];
+  const resultFor = (_, args) => {
+    if (args.includes('-encoders')) return { stdout: 'libx264 h264_nvenc h264_qsv' };
+    return args.includes('h264_nvenc') ? { status: 1, stderr: 'cuda driver error' } : { status: 0 };
+  };
+  const probe = createEncoderCapabilityProbe({ ffmpeg: 'test-bin' }, {}, async (command, args) => {
+    assert.equal(command, 'test-bin');
+    calls.push(args);
+    await new Promise(resolve => setImmediate(resolve));
+    return resultFor(command, args);
+  });
+  const first = probe();
+  assert.equal(first, probe());
+  assert.equal(calls.length, 1);
+  assert.deepEqual(await first, detectEncoderCapabilities(resultFor));
+  assert.equal(calls.length, 3);
+  await probe();
+  assert.equal(calls.length, 6);
+});
 
 test('NVENC capability probe uses a hardware-supported 256 pixel frame', () => {
   let invocation;

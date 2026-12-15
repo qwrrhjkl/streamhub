@@ -124,6 +124,7 @@ class MpegTsTimelineNormalizer {
   constructor({ switchGapTicks = DEFAULT_SWITCH_GAP_TICKS } = {}) {
     this.switchGapTicks = BigInt(switchGapTicks);
     this.timestampOffset = 0n;
+    this.audioOffsets = new Map();
     this.lastByKey = new Map();
     this.stepByKey = new Map();
     this.continuityByPid = new Map();
@@ -163,7 +164,7 @@ class MpegTsTimelineNormalizer {
       }
       clearDiscontinuity(packet);
       for (const field of timestampFields(packet)) {
-        const shifted = field.value + this.timestampOffset;
+        const shifted = field.value + (this.audioOffsets.get(pid) ?? this.timestampOffset);
         if (field.kind === 'pcr') writePcrBase(packet, field.offset, shifted);
         else writeTimestamp(packet, field.offset, shifted);
       }
@@ -172,29 +173,85 @@ class MpegTsTimelineNormalizer {
     return output;
   }
 
-  normalizeCandidate(buffer) {
+  normalizeCandidate(buffer, options) {
+    return this.rewrite(this.prepareCandidate(buffer, options));
+  }
+
+  // Set offsets now, but only advance continuity when each paced frame is actually sent.
+  prepareCandidate(buffer, { manual = false } = {}) {
     const firstByKey = new Map();
+    const audioPids = new Set();
+    const audioTimes = new Map();
     forEachPacket(buffer, packet => {
+      const payload = payloadOffset(packet);
+      if (manual && (packet[1] & 0x40) && payload >= 0 && packet[payload] === 0 &&
+          packet[payload + 1] === 0 && packet[payload + 2] === 1 &&
+          (packet[payload + 3] & 0xe0) === 0xc0) audioPids.add(packetPid(packet));
       for (const field of timestampFields(packet)) {
         if (!firstByKey.has(field.key)) firstByKey.set(field.key, field.value);
+        if (field.kind === 'pts' && audioPids.has(field.pid)) {
+          if (!audioTimes.has(field.pid)) audioTimes.set(field.pid, []);
+          audioTimes.get(field.pid).push(field.value);
+        }
       }
     });
     if (!firstByKey.size) {
       throw new Error('Candidate MPEG-TS stream does not contain PCR, PTS, or DTS timestamps');
     }
+    this.audioOffsets.clear();
     let requiredOffset = null;
+    const audioStarts = [];
     for (const [key, candidateStart] of firstByKey) {
       const activeTimestamp = this.lastByKey.get(key);
       if (activeTimestamp !== undefined) {
         const step = this.stepByKey.get(key) || this.switchGapTicks;
-        const required = activeTimestamp + step - candidateStart;
+        const [pid, kind] = key.split(':');
+        if (audioPids.has(Number(pid)) && kind === 'pts' && this.stepByKey.has(key)) {
+          audioStarts.push({ pid: Number(pid), step, target: activeTimestamp + step - candidateStart });
+          continue;
+        }
+        // PCR is sparse. Requiring another full PCR period here can skip multiple pictures.
+        const required = activeTimestamp + (manual && kind === 'pcr' ? 1n : step) - candidateStart;
         if (requiredOffset === null || required > requiredOffset) requiredOffset = required;
       }
     }
-    if (requiredOffset !== null) this.timestampOffset = modulo(requiredOffset);
+    // An AAC encoder may start one frame before the IDR. Drop only complete
+    // overlapping audio PES in the warmed prefix, never delay the next picture.
+    const skipAudio = new Map();
+    for (const audio of audioStarts) {
+      const { pid, step } = audio;
+      const times = audioTimes.get(pid);
+      if (requiredOffset !== null && times?.length > 1 && step <= 3000n) {
+        let index = 0;
+        while (index + 1 < times.length && audio.target - requiredOffset > step / 2n) {
+          const delta = unwrapNear(times[index + 1], times[index]) - times[index];
+          if (delta <= 0n || delta > step + 2n) break;
+          audio.target -= delta;
+          index += 1;
+        }
+        if (index) skipAudio.set(pid, index);
+      }
+      if (requiredOffset === null || audio.target > requiredOffset + step) requiredOffset = audio.target - step;
+    }
+    if (requiredOffset !== null) {
+      this.timestampOffset = modulo(requiredOffset);
+      for (const { pid, step, target } of audioStarts) {
+        this.audioOffsets.set(pid, modulo(target < requiredOffset - step ? requiredOffset - step : target));
+      }
+    }
     const withoutMarkers = [];
     forEachPacket(buffer, packet => {
-      if (!isDiscontinuityOnly(packet)) withoutMarkers.push(Buffer.from(packet));
+      if (isDiscontinuityOnly(packet)) return;
+      const pid = packetPid(packet);
+      if (skipAudio.has(pid)) {
+        if (packet[1] & 0x40) {
+          const remaining = skipAudio.get(pid);
+          if (remaining === 0) skipAudio.delete(pid);
+          else skipAudio.set(pid, remaining - 1);
+        }
+        if (skipAudio.has(pid)) return;
+      }
+      withoutMarkers.push(packet);
     });
     const candidate = Buffer.concat(withoutMarkers);
     const armedPids = new Set();
@@ -207,7 +264,7 @@ class MpegTsTimelineNormalizer {
       if (previous === undefined) this.continuityOffsetByPid.delete(pid);
       else this.continuityOffsetByPid.set(pid, (previous + 1 - (packet[3] & 0x0f)) & 0x0f);
     });
-    return this.rewrite(candidate);
+    return candidate;
   }
 
   normalizeActive(buffer) {
@@ -219,4 +276,6 @@ module.exports = {
   MpegTsTimelineNormalizer,
   TS_PACKET_SIZE,
   TIMESTAMP_MODULUS,
+  timestampFields,
+  unwrapNear,
 };

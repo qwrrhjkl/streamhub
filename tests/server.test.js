@@ -176,6 +176,49 @@ test('pipeline stop API forwards validated drain and discard modes', async t => 
   ]);
 });
 
+test('pipeline API rejects capture interfaces already assigned to another task', async t => {
+  const pipelines = [{
+    id: 'pipe-a',
+    name: '主采集任务',
+    input: { type: 'capture', capture: { backend: 'v4l2', videoDevice: '/dev/video0' } },
+  }];
+  const store = {
+    getState: () => ({ pipelines }),
+    list(name) { return name === 'pipelines' ? pipelines : []; },
+    create(name, item) { pipelines.push(item); return item; },
+    patch(name, id, body) {
+      const index = pipelines.findIndex(item => item.id === id);
+      pipelines[index] = { ...pipelines[index], ...body };
+      return pipelines[index];
+    },
+  };
+  const server = createTestServer({
+    rootDir: path.resolve(__dirname, '..'),
+    store,
+    manager: { monitor: () => ({}), startPipeline: id => ({ id, status: 'starting' }) },
+    previewManager: createPreviewManager(),
+    logManager: { start() {}, stop() {}, list: () => [] },
+  });
+  await listen(server);
+  t.after(() => server.close());
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const capture = videoDevice => ({
+    name: '备用采集任务',
+    input: { type: 'capture', capture: { backend: 'v4l2', videoDevice } },
+  });
+
+  const duplicate = await fetch(`${baseUrl}/api/pipelines`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(capture('/dev/video0')),
+  });
+  assert.equal(duplicate.status, 409);
+  assert.match((await duplicate.json()).error, /主采集任务.*占用/);
+
+  const unique = await fetch(`${baseUrl}/api/pipelines`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(capture('/dev/video1')),
+  });
+  assert.equal(unique.status, 201);
+});
+
 test('run report API lists immutable batches and downloads overall and destination PDFs', async t => {
   const run = {
     id: 'run-report-a',
@@ -278,6 +321,94 @@ test('GitHub update APIs are admin-only, require confirmation, and block active 
   });
   assert.equal(started.status, 202);
   assert.deepEqual(calls, ['2'.repeat(40)]);
+});
+
+test('destination API rejects duplicate push addresses while allowing unchanged legacy edits', async t => {
+  const collections = {
+    rooms: [],
+    destinations: [{
+      id: 'dest-main', name: '主平台', protocol: 'rtmp',
+      server: 'rtmp://push.example.com/live', streamKey: 'program', enabled: true,
+    }],
+    pipelines: [],
+  };
+  const store = {
+    getState: () => JSON.parse(JSON.stringify(collections)),
+    list: name => JSON.parse(JSON.stringify(collections[name] || [])),
+    create(name, payload) {
+      collections[name].push(payload);
+      return payload;
+    },
+    patch(name, id, payload) {
+      const index = collections[name].findIndex(item => item.id === id);
+      collections[name][index] = { ...collections[name][index], ...payload, id };
+      return collections[name][index];
+    },
+  };
+  const server = createTestServer({
+    store,
+    manager: { monitor: () => ({}), reconcileDestination() {} },
+    previewManager: createPreviewManager(),
+    logManager: { start() {}, stop() {}, list: () => [] },
+  });
+  await listen(server);
+  t.after(() => server.close());
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const duplicate = await fetch(`${baseUrl}/api/destinations`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: '重复平台', protocol: 'rtmp', url: 'RTMP://PUSH.EXAMPLE.COM:1935/live/program/' }),
+  });
+  assert.equal(duplicate.status, 409);
+  assert.match((await duplicate.json()).error, /与现有输出目标“主平台”冲突/);
+
+  const unchanged = await fetch(`${baseUrl}/api/destinations/dest-main`, {
+    method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: '主平台新名称' }),
+  });
+  assert.equal(unchanged.status, 200);
+
+  const unique = await fetch(`${baseUrl}/api/destinations`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: '备份平台', protocol: 'rtmp', url: 'rtmp://push.example.com/live/backup' }),
+  });
+  assert.equal(unique.status, 201);
+});
+
+test('collection order API persists the complete card order through the store', async t => {
+  const collections = {
+    rooms: [],
+    destinations: [{ id: 'dest-a' }, { id: 'dest-b' }, { id: 'dest-c' }],
+    pipelines: [],
+  };
+  const calls = [];
+  const store = {
+    getState: () => JSON.parse(JSON.stringify(collections)),
+    list: name => JSON.parse(JSON.stringify(collections[name] || [])),
+    reorder(name, ids) {
+      calls.push({ name, ids });
+      const byId = new Map(collections[name].map(item => [item.id, item]));
+      collections[name] = ids.map(id => byId.get(id));
+      return collections[name];
+    },
+  };
+  const server = createTestServer({
+    store,
+    manager: { monitor: () => ({}) },
+    previewManager: createPreviewManager(),
+    logManager: { start() {}, stop() {}, list: () => [] },
+  });
+  await listen(server);
+  t.after(() => server.close());
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/destinations/order`, {
+    method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ids: ['dest-c', 'dest-a', 'dest-b'] }),
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).items.map(item => item.id), ['dest-c', 'dest-a', 'dest-b']);
+  assert.deepEqual(calls, [{ name: 'destinations', ids: ['dest-c', 'dest-a', 'dest-b'] }]);
 });
 
 test('authentication routes issue and invalidate a protected management session', async t => {

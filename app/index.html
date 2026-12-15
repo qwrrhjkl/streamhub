@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StreamHub 中文直播控制台</title>
   <link rel="icon" type="image/png" href="/assets/streamhub-logo.png">
-  <link rel="stylesheet" href="/styles.css?v=20261130-cloud-modal-v9.4">
+  <link rel="stylesheet" href="/styles.css?v=20261214-monitor-v17">
 </head>
 <body>
   <main class="auth-loading-view" id="authLoadingView" role="status" aria-live="polite">
@@ -48,7 +48,6 @@
   </main>
 
   <div class="console-app" id="consoleApp" hidden>
-  <canvas class="console-ambient-canvas" id="consoleAmbientCanvas" aria-hidden="true"></canvas>
   <button class="sidebar-toggle icon-button" id="sidebarToggle" type="button" aria-controls="consoleSidebar" aria-expanded="true" aria-label="收起左侧导航" title="收起左侧导航">
     <i class="sidebar-toggle-collapse" data-lucide="panel-left-close" aria-hidden="true"></i>
     <i class="sidebar-toggle-expand" data-lucide="panel-left-open" aria-hidden="true"></i>
@@ -299,7 +298,7 @@
             <div class="pipeline-editor-layout">
               <nav class="pipeline-editor-nav" aria-label="任务设置模块">
                 <button type="button" class="active" data-pipeline-section="basic" aria-current="step"><i data-lucide="file-pen-line" aria-hidden="true"></i><span><strong>基础信息</strong><small>名称与运行方式</small></span></button>
-                <button type="button" data-pipeline-section="input"><i data-lucide="radio-receiver" aria-hidden="true"></i><span><strong>输入信号</strong><small>通道、URL 或采集卡</small></span></button>
+                <button type="button" data-pipeline-section="input"><i data-lucide="radio-receiver" aria-hidden="true"></i><span><strong>输入信号</strong><small>已保存的画面场景</small></span></button>
                 <button type="button" data-pipeline-section="output"><i data-lucide="radio-tower" aria-hidden="true"></i><span><strong>输出目标</strong><small>平台和分发端点</small></span></button>
                 <button type="button" data-pipeline-section="video"><i data-lucide="video" aria-hidden="true"></i><span><strong>视频编码</strong><small>分辨率、码率与 GOP</small></span></button>
                 <button type="button" data-pipeline-section="audio"><i data-lucide="audio-lines" aria-hidden="true"></i><span><strong>音频编码</strong><small>编码、采样率与声道</small></span></button>
@@ -325,31 +324,9 @@
                 </section>
 
                 <section class="pipeline-editor-section" data-pipeline-panel="input" hidden>
-                  <header><h3>输入信号</h3><p>选择上游信号，并在保存前确认画面可用。</p></header>
-                  <label>输入源类型<select name="inputType" id="inputType"><option value="room">本地直播间 / RTMP</option><option value="url">RTMP/SRT/HLS URL 流</option><option value="file">视频素材</option><option value="capture">采集卡信号</option><option value="scene">自定义场景</option></select></label>
-                  <div class="input-mode" data-input-mode="room"><label>选择本地直播间<select name="roomId" id="pipelineRoom"></select></label></div>
-                  <div class="input-mode" data-input-mode="url" hidden><label>URL 输入<input name="url" placeholder="rtmp://...、srt://... 或 https://..."></label></div>
-                  <div class="input-mode" data-input-mode="file" hidden><label>选择视频素材<select name="mediaId" id="pipelineMedia"></select></label><label class="check-line"><input name="fileLoop" type="checkbox" checked> 循环播放</label></div>
-                  <div class="input-mode" data-input-mode="capture" hidden>
-                    <label>采集接口<select name="captureBackend" id="captureBackend"><option value="v4l2">V4L2 / ALSA</option><option value="decklink">Blackmagic DeckLink</option></select></label>
-                    <div class="compact-grid capture-backend-panel" data-capture-backend="v4l2">
-                      <label>视频设备<select name="videoDevice" id="videoDevice" aria-describedby="v4l2Status"><option value="">正在发现视频设备…</option></select></label>
-                      <label>音频设备<select name="audioDevice" id="audioDevice" aria-describedby="v4l2Status"><option value="disabled">不使用音频</option></select></label>
-                      <label>采集分辨率<select name="captureResolution"><option value="1920x1080">1920x1080</option><option value="1280x720">1280x720</option><option value="854x480">854x480</option><option value="640x360">640x360</option></select></label>
-                      <label>采集帧率<select name="captureFps"><option value="60">60</option><option value="59.94" selected>59.94</option><option value="50">50</option><option value="30">30</option><option value="25">25</option></select></label>
-                      <div class="capture-device-actions full"><button id="refreshCaptureDevicesBtn" type="button"><i data-lucide="refresh-cw" aria-hidden="true"></i><span>刷新设备</span></button></div>
-                      <p id="v4l2Status" class="field-status full" role="status" aria-live="polite">进入采集卡模式后自动发现设备。</p>
-                    </div>
-                    <div class="compact-grid capture-backend-panel" data-capture-backend="decklink" hidden>
-                      <label class="full">DeckLink 设备<input name="decklinkDevice" list="decklinkDeviceOptions" placeholder="可选择自动发现结果，或手工输入设备名" aria-describedby="decklinkStatus"></label>
-                      <datalist id="decklinkDeviceOptions"></datalist>
-                      <label>输入格式<select name="decklinkFormatCode" id="decklinkFormatOptions" aria-describedby="decklinkStatus"><option value="auto">自动检测（auto）</option></select></label>
-                      <label>输入像素格式<select name="decklinkRawFormat"><option value="uyvy422">8-bit YUV 4:2:2 (uyvy422)</option><option value="yuv422p10">10-bit YUV 4:2:2 (yuv422p10)</option><option value="argb">ARGB</option><option value="bgra">BGRA</option><option value="rgb10">10-bit RGB</option><option value="auto">自动</option></select></label>
-                      <label>嵌入式音频声道<select name="decklinkAudioChannels"><option value="2">2</option><option value="8">8</option><option value="16">16</option></select></label>
-                      <p id="decklinkStatus" class="field-status full" role="status" aria-live="polite"></p>
-                    </div>
-                  </div>
-                  <div class="input-mode" data-input-mode="scene" hidden><label>选择画面场景<select name="sceneId" id="pipelineScene"></select></label></div>
+                  <header><h3>输入信号</h3><p id="taskSceneHint">在场景编排中管理视频源。</p></header>
+                  <input type="hidden" name="inputType" id="inputType" value="scene">
+                  <label>画面场景<select name="sceneId" id="pipelineScene"></select></label>
                   <div class="input-preview-action"><button id="previewInputBtn" type="button"><i data-lucide="monitor-play" aria-hidden="true"></i>预览输入源</button></div>
                 </section>
 
@@ -446,7 +423,7 @@
         <div class="page-head">
           <div>
             <h1>场景编排</h1>
-            <p>管理重播视频、网络流和水印，在运行中的共享转推任务里完成 Preview / Program 切换，并录制当前最终播出画面。</p>
+            <p>管理直播输入、视频列表和场景水印。</p>
           </div>
           <button class="primary" id="newSceneBtn" type="button">新建场景</button>
         </div>
@@ -468,54 +445,58 @@
               <header class="scene-editor-head">
                 <div>
                   <h2 id="sceneFormTitle">新建场景</h2>
-                  <p id="sceneFormStatus" role="status" aria-live="polite">选择素材并保存后，即可在分发任务的切换台使用。</p>
+                  <p id="sceneFormStatus" role="status" aria-live="polite">保存后可在分发任务中选择此场景。</p>
                 </div>
                 <button class="danger" id="deleteSceneBtn" type="button" hidden>删除场景</button>
               </header>
-
-              <section class="scene-stage-monitor" id="sceneStageMonitor" aria-label="场景实时画面预监舞台">
-                <div class="scene-stage-viewport">
-                  <video id="sceneStageVideo" controls playsinline preload="metadata" muted loop hidden></video>
-                  <div class="scene-stage-watermarks" id="sceneStageWatermarks" aria-hidden="true"></div>
-                  <div class="scene-stage-empty" id="sceneStageEmpty">
-                    <i data-lucide="monitor-play" aria-hidden="true"></i>
-                    <strong id="sceneStageStatusText">选择或添加视频素材即可在此实时监看画面</strong>
-                    <small id="sceneStageMetaText">16:9 节目合成舞台 · 支持实时水印图层预监</small>
-                  </div>
-                  <div class="scene-stage-hud-top">
-                    <span class="scene-stage-badge"><i></i>PROGRAM PREVIEW</span>
-                    <span class="scene-stage-source-tag" id="sceneStageSourceBadge">视频列表</span>
-                  </div>
-                </div>
-                <div class="scene-stage-inspector">
-                  <div class="scene-stage-inspector-head">
-                    <span>STAGE MONITOR · 实时画面预监与轨道切换</span>
-                    <small>16:9 合成画布</small>
-                  </div>
-                  <div class="scene-stage-clipbar" id="sceneStageClipbar"></div>
-                </div>
-              </section>
 
               <label>场景名称<input id="sceneName" name="sceneName" placeholder="例如：精彩回放" required></label>
 
               <fieldset class="scene-source-fieldset">
                 <legend>视频源</legend>
                 <div class="segmented-control" role="group" aria-label="场景视频源类型">
+                  <button type="button" aria-pressed="false" data-scene-source-type="room">本地直播间</button>
                   <button class="active" type="button" aria-pressed="true" data-scene-source-type="playlist">视频列表</button>
+                  <button type="button" aria-pressed="false" data-scene-source-type="capture">采集卡信号</button>
                   <button type="button" aria-pressed="false" data-scene-source-type="stream">网络流</button>
                 </div>
 
+                <div class="scene-source-panel" data-scene-source-panel="room" hidden>
+                  <label>本地直播间 / RTMP<select id="sceneRoom" name="roomId"></select></label>
+                </div>
+              <div class="scene-source-panel" data-scene-source-panel="capture" hidden>
+                <label>采集接口<select name="captureBackend" id="captureBackend"><option value="v4l2">V4L2 / ALSA</option><option value="decklink">Blackmagic DeckLink</option></select></label>
+                <div class="compact-grid capture-backend-panel" data-capture-backend="v4l2">
+                  <label>视频设备<select name="videoDevice" id="videoDevice" aria-describedby="v4l2Status"><option value="">正在发现视频设备…</option></select></label>
+                  <label>音频设备<select name="audioDevice" id="audioDevice" aria-describedby="v4l2Status"><option value="disabled">不使用音频</option></select></label>
+                  <label>采集分辨率<select name="captureResolution"><option value="1920x1080">1920x1080</option><option value="1280x720">1280x720</option><option value="854x480">854x480</option><option value="640x360">640x360</option></select></label>
+                  <label>采集帧率<select name="captureFps"><option value="60">60</option><option value="59.94" selected>59.94</option><option value="50">50</option><option value="30">30</option><option value="25">25</option></select></label>
+                  <div class="capture-device-actions full"><button id="refreshCaptureDevicesBtn" type="button"><i data-lucide="refresh-cw" aria-hidden="true"></i><span>刷新设备</span></button></div>
+                  <p id="v4l2Status" class="field-status full" role="status" aria-live="polite">进入采集卡模式后自动发现设备。</p>
+                </div>
+                <div class="compact-grid capture-backend-panel" data-capture-backend="decklink" hidden>
+                  <label class="full">DeckLink 设备<input name="decklinkDevice" list="decklinkDeviceOptions" placeholder="可选择自动发现结果，或手工输入设备名" aria-describedby="decklinkStatus"></label>
+                  <datalist id="decklinkDeviceOptions"></datalist>
+                  <label>输入格式<select name="decklinkFormatCode" id="decklinkFormatOptions" aria-describedby="decklinkStatus"><option value="auto">自动检测（auto）</option></select></label>
+                  <label>输入像素格式<select name="decklinkRawFormat"><option value="uyvy422">8-bit YUV 4:2:2 (uyvy422)</option><option value="yuv422p10">10-bit YUV 4:2:2 (yuv422p10)</option><option value="argb">ARGB</option><option value="bgra">BGRA</option><option value="rgb10">10-bit RGB</option><option value="auto">自动</option></select></label>
+                  <label>嵌入式音频声道<select name="decklinkAudioChannels"><option value="2">2</option><option value="8">8</option><option value="16">16</option></select></label>
+                  <p id="decklinkStatus" class="field-status full" role="status" aria-live="polite"></p>
+                </div>
+              </div>
+
                 <div class="scene-source-panel" id="scenePlaylistFields" data-scene-source-panel="playlist">
                   <div class="scene-section-head">
-                    <div><h3>播放列表</h3><p>按顺序连续播放，最后一个结束后回到第一个。</p></div>
+                    <div><h3>播放列表</h3><p>按列表顺序播放。</p></div>
                     <button id="openMediaPickerBtn" type="button">添加视频</button>
                   </div>
                   <div id="scenePlaylist" class="scene-playlist"></div>
+                  <label class="check-line"><input id="sceneLoop" type="checkbox" checked>循环播放</label>
                 </div>
 
                 <div class="scene-source-panel" id="sceneStreamFields" data-scene-source-panel="stream" hidden>
                   <label>流地址<input id="sceneStreamUrl" name="sceneStreamUrl" placeholder="rtmp://、rtmps://、srt:// 或 https://"></label>
                 </div>
+                <div class="input-preview-action"><button id="previewSceneInputBtn" type="button"><i data-lucide="monitor-play" aria-hidden="true"></i>预览输入源</button></div>
               </fieldset>
 
               <fieldset class="scene-watermark-fieldset">
@@ -824,14 +805,13 @@
         <button class="icon-button" id="closeStudioSwitcherBtn" type="button" aria-label="关闭画面切换台" title="关闭"><i data-lucide="x" aria-hidden="true"></i></button>
       </header>
 
-      <div class="studio-switcher-toolbar">
-        <label>预监场景<select id="switcherSceneSelect"></select></label>
-        <span id="studioSwitcherStatus" role="status" aria-live="polite"></span>
-      </div>
-
       <div class="studio-switcher-monitors">
+        <aside class="switcher-rail">
+          <h3>场景列表<span id="switcherSceneCount"></span></h3>
+          <div id="switcherScenes" role="group" aria-label="预监场景"></div>
+        </aside>
         <section class="studio-monitor" id="previewMonitor" aria-labelledby="previewMonitorTitle">
-          <header><div><span>Preview</span><h3 id="previewMonitorTitle">预监 Preview</h3></div><strong id="previewSceneLabel">未选择场景</strong></header>
+          <header><h3 id="previewMonitorTitle">预监 <span>PVW</span></h3><strong id="previewSceneLabel">未选择场景</strong></header>
           <div class="studio-monitor-frame preview-frame">
             <video id="switcherPreviewVideo" muted playsinline preload="auto" hidden></video>
             <img id="switcherPreviewImage" alt="预监网络流画面" hidden>
@@ -844,8 +824,9 @@
           </footer>
         </section>
 
+        <button id="switchSceneBtn" type="button" title="将预监场景切到播出，原播出场景返回预监" disabled><i data-lucide="arrow-right-left" aria-hidden="true"></i>切换</button>
         <section class="studio-monitor program" id="programMonitor" aria-labelledby="programMonitorTitle">
-          <header><div><span>Program</span><h3 id="programMonitorTitle">直播 Program</h3></div><strong id="programSceneLabel">当前直播源</strong></header>
+          <header><h3 id="programMonitorTitle">播出 <span>PGM</span></h3><strong id="programSceneLabel">当前直播源</strong></header>
           <div class="studio-monitor-frame program-frame">
             <img id="switcherProgramImage" alt="当前直播 Program 画面" hidden>
             <p id="switcherProgramStatus">正在连接当前直播画面…</p>
@@ -854,10 +835,7 @@
         </section>
       </div>
 
-      <div class="studio-switcher-actions">
-        <button id="restoreProgramBtn" type="button">切回直播源</button>
-        <button class="studio-take-button" id="switchSceneBtn" type="button">切换到 Program</button>
-      </div>
+      <span id="studioSwitcherStatus" role="status" aria-live="polite"></span>
     </div>
   </dialog>
 
@@ -872,7 +850,7 @@
       </header>
       <div class="input-preview-stage">
         <div class="input-preview-frame">
-          <video id="inputPreviewVideo" controls autoplay playsinline hidden></video>
+          <video id="inputPreviewVideo" controls preload="auto" playsinline hidden></video>
           <img id="inputPreviewImage" alt="当前输入源视频预览" hidden>
           <p id="inputPreviewStatus" role="status" aria-live="polite">正在连接输入源…</p>
         </div>
@@ -1079,30 +1057,10 @@
       <div><span>直播推荐</span><strong id="parameterHelpRecommendation"></strong></div>
     </div>
   </div>
-<div class="sakura-scheme-widget" id="sakuraSchemeWidget">
-    <div class="sakura-skin-menu" id="sakuraSkinMenu" hidden>
-      <div class="sakura-skin-head">
-        <strong>视觉主题 · SCHEME</strong>
-        <span>El Psy Kongroo</span>
-      </div>
-      <div class="sakura-skin-grid" role="group" aria-label="选择控制台视觉主题">
-        <button type="button" class="active" data-sakura-skin="slate" title="云雾星蓝 · 默认光感控制台"><i data-lucide="layout-Grid" aria-hidden="true"></i><span>云雾星蓝</span></button>
-        <button type="button" data-sakura-skin="night" title="深空暗夜 · 纯色暗色"><i data-lucide="moon-star" aria-hidden="true"></i><span>深空暗夜</span></button>
-        <button type="button" data-sakura-skin="reze" title="紫苑花海 · 二次元背景"><i data-lucide="flower-2" aria-hidden="true"></i><span>紫苑花海</span></button>
-        <button type="button" data-sakura-skin="fuji" title="苍穹富士 · 二次元背景"><i data-lucide="mountain-snow" aria-hidden="true"></i><span>苍穹富士</span></button>
-        <button type="button" data-sakura-skin="sunset" title="绯红暮云 · 二次元背景"><i data-lucide="flame" aria-hidden="true"></i><span>绯红暮云</span></button>
-        <button type="button" data-sakura-skin="sakura" title="落樱轻纱 · 二次元背景"><i data-lucide="sparkles" aria-hidden="true"></i><span>落樱轻纱</span></button>
-      </div>
-    </div>
-    <button class="sakura-scheme-trigger" id="sakuraSchemeTrigger" type="button" aria-expanded="false" aria-controls="sakuraSkinMenu">
-      <span>切换主题 | SCHEME TOOL</span>
-      <i data-lucide="settings-2" class="sakura-gear-icon" aria-hidden="true"></i>
-    </button>
-  </div>
-
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </div>
   <script src="/assets/lucide.min.js?v=20260815-ui-system"></script>
-  <script src="/app.js?v=20261130-cloud-modal-v9.4"></script>
+  <script src="/livePreview.js?v=20261214-monitor-v17"></script>
+  <script src="/app.js?v=20261214-monitor-v17"></script>
 </body>
 </html>

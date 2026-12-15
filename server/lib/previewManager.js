@@ -8,6 +8,7 @@ const {
   resolvePipelineSource,
   sourceFingerprint,
 } = require('./ffmpegBuilder');
+const { captureInputResource } = require('./captureInputs');
 const { resolveSceneSource } = require('./sceneSource');
 const { createFFmpegProgressAccumulator, parseFFmpegStatsLine, parseFFmpegStreamInfoLine } = require('./metrics');
 const { resolveMediaBinaries } = require('./mediaBinaries');
@@ -51,7 +52,7 @@ function diagnosticFor(line, { readsLocalRelay = false } = {}) {
   if (/permission denied|operation not permitted/i.test(text)) {
     return { state: 'failed', message: '没有访问输入设备的权限' };
   }
-  if (/device or resource busy|cannot open device|already in use/i.test(text)) {
+  if (/device or resource busy|cannot enable video input|cannot open device|already in use/i.test(text)) {
     return { state: 'failed', message: '输入设备正在被其他任务占用' };
   }
   if (/error|failed|refused|timeout|timed out|could not|invalid data found/i.test(text)) {
@@ -94,6 +95,8 @@ class PreviewManager {
     this.logDir = path.join(rootDir, 'data', 'logs');
     ensureDir(this.logDir);
     this.sessions = new Map();
+    this.captureReservations = new Set();
+    this.captureReleases = new Map();
     this.activeLogFiles = new Set();
   }
 
@@ -176,6 +179,15 @@ class PreviewManager {
     this.clearRetryTimer(session);
     this.sessions.delete(session.id);
     session.stopping = true;
+    session.unsubscribe?.();
+    session.unsubscribe = null;
+    if (session.captureKey) {
+      const key = session.captureKey;
+      this.captureReleases.set(key, session.exitPromise);
+      session.exitPromise.then(() => {
+        if (this.captureReleases.get(key) === session.exitPromise) this.captureReleases.delete(key);
+      });
+    }
     try {
       if (!session.exited && !session.child.killed) session.child.kill('SIGTERM');
     } catch {}
@@ -220,10 +232,16 @@ class PreviewManager {
     }
     if (/^Output #\d+/i.test(String(line || '').trim())) session.outputDescriptionStarted = true;
 
+    if (session.captureKey && /input returned/i.test(line)) {
+      session.signalLost = false;
+      session.state = 'connecting';
+      session.message = '输入信号已恢复，正在等待画面…';
+    }
     const progress = parseFFmpegStatsLine(line);
     if (progress) {
       if (progress.fps) session.fps = progress.fps;
       if (progress.bitrateKbps) session.previewBitrateKbps = progress.bitrateKbps;
+      if (session.signalLost) return;
       session.state = 'receiving';
       session.message = '';
       session.everReceived = true;
@@ -233,7 +251,11 @@ class PreviewManager {
 
     const diagnostic = diagnosticFor(line, { readsLocalRelay: session.readsLocalRelay });
     if (!diagnostic) return;
+    // A relay can report decoder warnings while still delivering playable frames.
+    if (session.readsLocalRelay && diagnostic.state === 'failed' && session.state === 'receiving'
+        && Date.now() - session.lastOutputAt < 2000) return;
     if (session.state === 'no-signal' && diagnostic.state === 'failed') return;
+    if (session.source.capture?.backend === 'decklink' && diagnostic.state === 'no-signal') session.signalLost = true;
     session.state = diagnostic.state;
     session.message = diagnostic.message;
     this.appendLog(session, diagnostic.state.toUpperCase());
@@ -262,6 +284,36 @@ class PreviewManager {
     this.finalizeExit(session);
   }
 
+  async withCaptureInput(input, action) {
+    const key = captureInputResource({ input }, this.store.getState())?.key;
+    if (!key) return action();
+    if (this.captureReservations.has(key)) throw previewError('采集接口正在切换，请稍后重试', 409);
+    this.captureReservations.add(key);
+    try {
+      const releases = [...this.sessions.values()].filter(session => session.captureKey === key)
+        .map(session => this.destroy(session));
+      await Promise.all([...releases, this.captureReleases.get(key)]);
+      return await action();
+    } finally {
+      this.captureReservations.delete(key);
+    }
+  }
+
+  async startPreview(request = {}) {
+    const options = normalizePreviewOptions(request);
+    const resource = !request.pipelineId && captureInputResource(request, this.store.getState());
+    if (resource && !options.monitor) {
+      const key = resource.key;
+      // Foreground requests may replace an idle reader or a background thumbnail.
+      // A live task can reserve the port while we wait, so start() rechecks ownership.
+      const releases = [...this.sessions.values()]
+        .filter(session => session.captureKey === key && (session.monitor || !session.clients.size && session.stdoutStarted))
+        .map(session => this.destroy(session));
+      await Promise.all([...releases, this.captureReleases.get(key)]);
+    }
+    return this.start(request);
+  }
+
   start(request = {}) {
     const previewOptions = normalizePreviewOptions(request);
     const pipelineId = String(request.pipelineId || '').trim();
@@ -276,11 +328,18 @@ class PreviewManager {
       : resolvePipelineSource(pipeline, state, {
         resolveSceneSource: (sceneId, sceneState) => resolveSceneSource(sceneId, sceneState, this.rootDir),
       });
+    const reusable = programPreview || this.processManager?.findPreviewSource(source);
+    const captureKey = !reusable && captureInputResource({ input: source })?.key;
+    if (captureKey && (this.captureReservations.has(captureKey) || this.captureReleases.has(captureKey))) {
+      throw previewError('采集接口正在交接，请稍后重试', 409);
+    }
     const sourceFingerprintValue = programPreview
       ? `program:${pipelineId}:${String(programPreview.epoch || '')}`
       : sourceFingerprint(source);
     const fingerprint = `${sourceFingerprintValue}:preview:${previewOptions.format}:${previewOptions.audio ? 'audio' : 'no-audio'}:${previewOptions.monitor ? 'monitor' : 'full'}`;
-    const existing = Array.from(this.sessions.values()).find(session => session.fingerprint === fingerprint);
+    // An MP4 client must receive its own moov before any moof/mdat fragments.
+    const existing = Array.from(this.sessions.values()).find(session => session.fingerprint === fingerprint
+      && session.format !== 'mp4' && Boolean(session.captureKey) === Boolean(captureKey));
     if (existing && existing.exited && !existing.retryTimer) {
       this.sessions.delete(existing.id);
       this.finalizeExit(existing);
@@ -290,7 +349,10 @@ class PreviewManager {
       return this.describe(existing.id);
     }
 
-    const reusable = programPreview || (this.processManager && this.processManager.findPreviewSource(source));
+    if (captureKey && Array.from(this.sessions.values()).some(session => session.captureKey === captureKey)) {
+      throw previewError('该采集接口已在预览中，请先关闭原预览', 409);
+    }
+    if (!reusable && source.type === 'capture') this.processManager?.assertCaptureAvailable?.(source);
     if (reusable && reusable.kind === 'relay-restart-required') {
       throw previewError('该共享转推任务需要重启一次后才能复用输入预览', 409);
     }
@@ -298,15 +360,18 @@ class PreviewManager {
       throw previewError('运行中的直连采集任务不能重复读取采集卡，请切换为共享转推并重启任务后再预览', 409);
     }
 
+    const subscribe = reusable?.subscribe;
     const args = reusable && reusable.kind === 'relay'
-      ? buildRelayPreviewArgs(reusable.previewMirror, previewOptions)
+      ? buildRelayPreviewArgs(subscribe ? { inputUrl: 'pipe:0' } : reusable.previewMirror, {
+          ...previewOptions, copyVideo: reusable.copyPreviewVideo === true,
+        })
       : reusable && reusable.kind === 'fallback'
         ? buildDirectPreviewArgs(reusable.source, previewOptions)
       : buildDirectPreviewArgs(source, previewOptions);
     const id = this.createId();
     let child;
     try {
-      child = this.spawnProcess(this.mediaBinaries.ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+      child = this.spawnProcess(this.mediaBinaries.ffmpeg, args, { stdio: [subscribe ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
     } catch {
       throw previewError('预览进程启动失败，请检查输入源、网络或设备状态', 500);
     }
@@ -318,6 +383,8 @@ class PreviewManager {
       id,
       source,
       fingerprint,
+      captureKey,
+      subscribe,
       format: previewOptions.format,
       audio: previewOptions.audio,
       monitor: previewOptions.monitor,
@@ -337,7 +404,7 @@ class PreviewManager {
       previewBitrateKbps: 0,
       videoCodec: '',
       audioCodec: '',
-      readsLocalRelay: args.some(arg => /^udp:\/\/127\.0\.0\.1:\d+/.test(String(arg))),
+      readsLocalRelay: Boolean(subscribe) || args.some(arg => /^udp:\/\/127\.0\.0\.1:\d+/.test(String(arg))),
       outputDescriptionStarted: false,
       clients: new Set(),
       idleTimer: null,
@@ -377,15 +444,22 @@ class PreviewManager {
 
   wireChild(session) {
     const child = session.child;
+    if (session.subscribe) {
+      try {
+        session.unsubscribe = session.subscribe(child.stdin);
+      } catch {
+        child.stdin.destroy();
+        child.kill('SIGTERM');
+      }
+    }
     child.stdout.on('data', chunk => {
+      if (session.child !== child || session.stopping) return;
+      session.lastOutputAt = Date.now();
       const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       if (!session.stdoutStarted) {
-        const remainingBytes = MAX_PENDING_STDOUT_BYTES - session.pendingStdoutBytes;
-        if (remainingBytes > 0) {
-          const buffered = data.length > remainingBytes ? data.subarray(0, remainingBytes) : data;
-          session.pendingStdout.push(buffered);
-          session.pendingStdoutBytes += buffered.length;
-        }
+        session.pendingStdout.push(data);
+        session.pendingStdoutBytes += data.length;
+        if (session.pendingStdoutBytes >= MAX_PENDING_STDOUT_BYTES) child.stdout.pause();
         return;
       }
       this.writePreviewChunk(session, data);
@@ -396,16 +470,26 @@ class PreviewManager {
     child.stderr.once('end', () => {
       for (const line of session.stderrRecords.flush()) this.updateFromStderr(session, line);
     });
-    child.once('exit', () => this.handleExit(session));
+    const finish = () => {
+      if (session.child !== child || session.exited) return;
+      session.unsubscribe?.();
+      session.unsubscribe = null;
+      this.handleExit(session);
+    };
+    child.once('exit', finish);
+    child.once('error', () => {
+      if (!child.pid) finish();
+    });
   }
 
   spawnChild(session) {
     let child;
     try {
-      child = this.spawnProcess(this.mediaBinaries.ffmpeg, session.args, { stdio: ['ignore', 'pipe', 'pipe'] });
+      child = this.spawnProcess(this.mediaBinaries.ffmpeg, session.args, { stdio: [session.subscribe ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
     } catch {
       return false;
     }
+    session.signalLost = false;
     session.child = child;
     session.exited = false;
     session.stdoutStarted = session.clients.size > 0;
@@ -429,6 +513,7 @@ class PreviewManager {
   }
 
   shouldRetryPreview(session) {
+    if (session.format === 'mp4' && session.stdoutStarted && (session.everReceived || session.lastOutputAt)) return false;
     if (session.retryCount >= session.maxRetries) return false;
     if (session.stopping) return false;
     if (session.state === 'no-signal') return true;
@@ -473,6 +558,7 @@ class PreviewManager {
 
   attach(id, response) {
     const session = this.requireSession(id);
+    if (session.format === 'mp4' && session.stdoutStarted) throw previewError('预览流已连接，请重新打开预览', 409);
     this.clearIdleTimer(session);
     response.writeHead(200, {
       'content-type': session.format === 'mp4'
@@ -494,12 +580,18 @@ class PreviewManager {
       session.pendingStdout = [];
       session.pendingStdoutBytes = 0;
       session.stdoutStarted = true;
+      session.child.stdout.resume();
     }
   }
 
   writePreviewChunk(session, chunk) {
     for (const response of [...session.clients]) {
       try {
+        if (response.writableLength > MAX_PENDING_STDOUT_BYTES) {
+          response.destroy();
+          this.detach(session.id, response);
+          continue;
+        }
         response.write(chunk);
       } catch {
         this.detach(session.id, response);

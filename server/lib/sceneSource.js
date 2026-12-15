@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createId, ensureDir } = require('./store');
+const { resolvePipelineSource } = require('./ffmpegBuilder');
 const { normalizeScene } = require('./studioModel');
 
 function sceneSourceError(message) {
@@ -13,30 +14,33 @@ function escapeConcatPath(filePath) {
   return String(filePath).replace(/'/g, "'\\''");
 }
 
-function resolveSceneSource(sceneId, state = {}, rootDir) {
+function resolveSceneSource(sceneId, state = {}, rootDir, { describeOnly = false } = {}) {
   const scene = (state.scenes || []).find(item => item.id === sceneId);
   if (!scene) throw sceneSourceError('画面场景不存在');
   if (!rootDir) throw sceneSourceError('画面场景素材目录未配置');
 
   const normalized = normalizeScene(scene, state, scene);
-  if (normalized.sourceType === 'stream') {
+  if (normalized.sourceType !== 'playlist') {
+    const input = normalized.sourceType === 'stream'
+      ? { type: 'url', url: normalized.stream.url }
+      : { type: normalized.sourceType, roomId: normalized.roomId, capture: normalized.capture };
     return {
+      ...resolvePipelineSource({ input }, state),
       id: `scene-source-${scene.id}`,
       name: `画面场景：${scene.name}`,
-      type: 'pull',
-      url: normalized.stream.url,
       sceneId: scene.id,
-      sharedRelay: true,
     };
   }
 
   const mediaIds = normalized.playlist.slice();
+  if (describeOnly) return { type: 'playlist', mediaIds, sceneId };
   const lines = ['ffconcat version 1.0'];
   for (const mediaId of mediaIds) {
     const asset = (state.mediaAssets || []).find(item => item.id === mediaId);
     if (!asset) throw sceneSourceError(`场景中的视频素材不存在：${mediaId}`);
     const filePath = path.resolve(String(asset.path || ''));
-    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+    if (!filePath.startsWith(path.resolve(rootDir, 'data', 'videos') + path.sep)
+      || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
       throw sceneSourceError(`视频素材文件不存在：${asset.name || asset.id || mediaId}`);
     }
     lines.push(`file '${escapeConcatPath(filePath)}'`);
@@ -52,6 +56,7 @@ function resolveSceneSource(sceneId, state = {}, rootDir) {
     name: `画面场景：${scene.name}`,
     type: 'playlist',
     manifestPath,
+    loop: normalized.loop,
     mediaIds,
     sceneId: scene.id,
     sharedRelay: true,

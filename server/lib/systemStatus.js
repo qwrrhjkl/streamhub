@@ -102,7 +102,8 @@ function createSystemStatusCollector({
   linuxMetrics = createLinuxSystemMetricsCollector(),
 } = {}) {
   let previousCpus = null;
-  let networkHistory = new Map();
+  const networkHistory = new Map();
+  const backgroundMetrics = createLinuxSystemMetricsCollector();
 
   function recordNetworkHistory(timestampMs, network) {
     const interfaces = Array.isArray(network && network.interfaces) ? network.interfaces : [];
@@ -121,6 +122,10 @@ function createSystemStatusCollector({
         points = [];
         networkHistory.set(name, points);
       }
+      if (iface.receiveBytesPerSec == null || iface.sendBytesPerSec == null) continue;
+      const last = points.at(-1);
+      if (last && timestampMs < last.time) continue;
+      if (last && Math.floor(last.time / 1000) === Math.floor(timestampMs / 1000)) points.pop();
       points.push(point);
       const cutoff = timestampMs - NETWORK_HISTORY_WINDOW_MS;
       while (points.length && points[0].time < cutoff) points.shift();
@@ -194,6 +199,10 @@ function createSystemStatusCollector({
         network: linuxResult.network,
         processes: linuxResult.processes,
       };
+    },
+    async sampleNetwork() {
+      const network = await backgroundMetrics.sampleNetwork();
+      if (network) recordNetworkHistory(now().getTime(), network);
     },
     networkHistory: networkHistorySnapshot,
   };

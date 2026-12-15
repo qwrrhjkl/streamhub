@@ -420,6 +420,14 @@ function createLinuxSystemMetricsCollector({
   }
 
   return {
+    async sampleNetwork() {
+      if (platform !== 'linux') return null;
+      const sampledAt = Number(nowMs());
+      const elapsed = Number.isFinite(previousSampleAt) ? sampledAt - previousSampleAt : null;
+      const result = await collectNetwork(elapsed);
+      previousSampleAt = sampledAt;
+      return result;
+    },
     async snapshot() {
       if (platform !== 'linux') {
         return {

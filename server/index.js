@@ -17,8 +17,10 @@ const { MediaAssetManager } = require('./lib/mediaAssets');
 const { StudioManager } = require('./lib/studioManager');
 const { createLogManager } = require('./lib/logManager');
 const { createPipelineReport, listPipelineRunReports } = require('./lib/pipelineReport');
-const { detectEncoderCapabilities } = require('./lib/encoderCapabilities');
+const { createEncoderCapabilityProbe } = require('./lib/encoderCapabilities');
 const { createGithubUpdater } = require('./lib/githubUpdater');
+const { canonicalDestinationTarget, assertUniqueDestinationTarget } = require('./lib/destinations');
+const { assertUniqueCaptureInput } = require('./lib/captureInputs');
 const {
   SESSION_TTL_MS,
   createAuthManager,
@@ -86,6 +88,13 @@ function storageSnapshot(rootDir, mediaAssets) {
   }
   result.recordings = mediaAssets.list().filter(asset => asset.source === 'recording').length;
   return result;
+}
+
+function validateTaskInput(state, task, id = '') {
+  if (task?.input?.type === 'scene' && !(state.scenes || []).some(scene => scene.id === task.input.sceneId)) {
+    throw Object.assign(new Error('请选择已保存的场景'), { statusCode: 400 });
+  }
+  assertUniqueCaptureInput(state.pipelines, task, id, state);
 }
 
 function validateRetentionDays(value, label, max = 3650) {
@@ -299,7 +308,7 @@ async function handleRtmpNotify(req, res, url, store) {
 
 async function handleApi(req, res, url, {
   rootDir, store, manager, previewManager, mediaAssets, studio, systemStatus, auth, logManager, port,
-  shutdownState, startShutdown, githubUpdater,
+  shutdownState, startShutdown, githubUpdater, probeEncoders,
 }) {
   if (req.method === 'OPTIONS') return json(res, 204, {});
   const parts = url.pathname.split('/').filter(Boolean).slice(1);
@@ -575,9 +584,7 @@ async function handleApi(req, res, url, {
   }
 
   if (url.pathname === '/api/encoding-capabilities' && req.method === 'GET') {
-    const encoders = detectEncoderCapabilities(undefined, manager.mediaBinaries, {
-      nvencEnabled: process.env.STREAMHUB_NVENC_ENABLED !== '0',
-    });
+    const encoders = await probeEncoders();
     const nvenc = encoders.find(item => item.id === 'h264_nvenc');
     return json(res, 200, {
       encoders,
@@ -670,13 +677,24 @@ async function handleApi(req, res, url, {
     return json(res, 200, studio.removeScene(decodeURIComponent(parts[1])));
   }
 
+  if (parts[0] === 'pipelines' && parts[1] && parts[2] === 'switcher' && req.method === 'GET') {
+    return json(res, 200, studio.switcherState(decodeURIComponent(parts[1])));
+  }
+
+  const withCaptureInput = (input, action) => previewManager.withCaptureInput
+    ? previewManager.withCaptureInput(input, action) : action();
+
   if (parts[0] === 'pipelines' && parts[1] && parts[2] === 'switch-scene' && req.method === 'POST') {
     const body = await readBody(req);
-    return json(res, 200, await studio.switchScene(decodeURIComponent(parts[1]), String(body.sceneId || '')));
+    const sceneId = String(body.sceneId || '');
+    return json(res, 200, await withCaptureInput({ type: 'scene', sceneId },
+      () => studio.switchScene(decodeURIComponent(parts[1]), sceneId)));
   }
 
   if (parts[0] === 'pipelines' && parts[1] && parts[2] === 'restore-program' && req.method === 'POST') {
-    return json(res, 200, await studio.restoreProgram(decodeURIComponent(parts[1])));
+    const id = decodeURIComponent(parts[1]);
+    return json(res, 200, await withCaptureInput(manager.sessions?.get(id)?.pipelineOriginalSource,
+      () => studio.restoreProgram(id)));
   }
 
   if (url.pathname === '/api/recordings' && req.method === 'GET') {
@@ -806,7 +824,9 @@ async function handleApi(req, res, url, {
   if (url.pathname === '/api/previews' && req.method === 'POST') {
     const body = await readBody(req);
     const format = url.searchParams.get('format');
-    return json(res, 201, previewManager.start(format ? { ...body, format } : body));
+    const request = format ? { ...body, format } : body;
+    return json(res, 201, previewManager.startPreview
+      ? await previewManager.startPreview(request) : previewManager.start(request));
   }
 
   if (parts[0] === 'previews' && parts[1]) {
@@ -831,10 +851,36 @@ async function handleApi(req, res, url, {
     if (!id && req.method === 'GET') return json(res, 200, store.list(name));
     if (!id && req.method === 'POST') {
       const body = await readBody(req);
+      if (name === 'destinations') {
+        assertUniqueDestinationTarget(store.list(name), body);
+      }
+      if (name === 'pipelines') {
+        validateTaskInput(store.getState(), body);
+      }
       return json(res, 201, store.create(name, name === 'rooms' ? body : { ...body, id: createId(prefix) }, prefix));
+    }
+    if (id === 'order' && !action && req.method === 'PUT') {
+      if (!['rooms', 'destinations', 'pipelines'].includes(name)) {
+        const error = new Error('该对象类型不支持自定义排序');
+        error.statusCode = 400;
+        throw error;
+      }
+      const body = await readBody(req);
+      return json(res, 200, { items: store.reorder(name, body.ids) });
     }
     if (id && !action && req.method === 'PUT') {
       const body = await readBody(req);
+      if (name === 'destinations') {
+        const existing = store.list(name).find(item => item.id === id);
+        const candidate = { ...(existing || {}), ...body, id };
+        if (canonicalDestinationTarget(candidate) !== canonicalDestinationTarget(existing || {})) {
+          assertUniqueDestinationTarget(store.list(name), candidate, id);
+        }
+      }
+      if (name === 'pipelines') {
+        const existing = store.list(name).find(item => item.id === id);
+        validateTaskInput(store.getState(), { ...(existing || {}), ...body, id }, id);
+      }
       const updated = store.patch(name, id, body);
       if (name === 'destinations') manager.reconcileDestination(id);
       if (name === 'rooms' && (Object.hasOwn(body, 'enabled') || Object.hasOwn(body, 'streamName'))) manager.reconcileRoom(id);
@@ -842,12 +888,20 @@ async function handleApi(req, res, url, {
     }
     if (id && !action && req.method === 'DELETE') {
       if (name === 'pipelines') manager.stopPipeline(id);
+      if (name === 'rooms') {
+        const scene = store.list('scenes').find(item => item.sourceType === 'room' && item.roomId === id);
+        if (scene) throw Object.assign(new Error(`直播间已被场景“${scene.name}”引用`), { statusCode: 409 });
+      }
       const removed = store.remove(name, id);
       if (name === 'destinations') manager.reconcileDestination(id);
       if (name === 'rooms') manager.reconcileRoom(id);
       return json(res, 200, removed);
     }
-    if (name === 'pipelines' && id && action === 'start' && req.method === 'POST') return json(res, 200, manager.startPipeline(id));
+    if (name === 'pipelines' && id && action === 'start' && req.method === 'POST') {
+      const pipeline = store.list(name).find(item => item.id === id);
+      validateTaskInput(store.getState(), pipeline, id);
+      return json(res, 200, await withCaptureInput(pipeline.input, () => manager.startPipeline(id)));
+    }
     if (name === 'pipelines' && id && action === 'stop' && req.method === 'POST') {
       const body = await readBody(req);
       const mode = body.mode || 'discard';
@@ -867,6 +921,9 @@ function createServer(options = {}) {
   const rootDir = options.rootDir || ROOT;
   const store = options.store || new StreamHubStore(rootDir);
   const manager = options.manager || new ProcessManager({ rootDir, store });
+  const probeEncoders = createEncoderCapabilityProbe(manager.mediaBinaries, {
+    nvencEnabled: process.env.STREAMHUB_NVENC_ENABLED !== '0',
+  });
   const previewManager = options.previewManager || new PreviewManager({ rootDir, store, processManager: manager });
   const mediaAssets = options.mediaAssets || new MediaAssetManager({ rootDir, store });
   const studio = options.studio || new StudioManager({ rootDir, store, processManager: manager, mediaAssets });
@@ -896,7 +953,7 @@ function createServer(options = {}) {
       const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
       if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url, {
         rootDir, store, manager, previewManager, mediaAssets, studio, systemStatus, auth, logManager, port,
-        shutdownState, startShutdown, githubUpdater,
+        shutdownState, startShutdown, githubUpdater, probeEncoders,
       });
       return serveStatic(req, res, appDir);
     } catch (error) {
@@ -904,7 +961,12 @@ function createServer(options = {}) {
       return json(res, error.statusCode || 500, { error: error.message });
     }
   });
+  const networkTimer = systemStatus.sampleNetwork && setInterval(() => {
+    systemStatus.sampleNetwork().catch(() => {});
+  }, 1000);
+  networkTimer?.unref();
   server.once('close', () => {
+    if (networkTimer) clearInterval(networkTimer);
     if (typeof logManager.stop === 'function') logManager.stop();
     if (typeof manager.closeMonitorHistoryQueries === 'function') manager.closeMonitorHistoryQueries();
   });

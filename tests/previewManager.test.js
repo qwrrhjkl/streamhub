@@ -94,6 +94,21 @@ test('reuses one preview process for identical normalized input', () => {
   assert.equal(spawned.length, 1);
 });
 
+test('program preview copies compatible video without changing 1 fps thumbnails', () => {
+  const { previews, spawned } = createPreviewHarness();
+  previews.processManager.findProgramPreviewSource = () => ({
+    kind: 'relay', previewMirror: { inputUrl: 'udp://127.0.0.1:56123' }, copyPreviewVideo: true,
+  });
+  previews.start({ pipelineId: 'live', format: 'mp4', audio: true });
+  previews.start({ pipelineId: 'live', format: 'mjpeg', monitor: true });
+  const [video, card] = spawned.map(process => process.args);
+  assert.equal(video[video.indexOf('-c:v') + 1], 'copy');
+  assert.equal(video.includes('-vf'), false);
+  assert.equal(video.includes('-r'), false);
+  assert.equal(card[card.indexOf('-c:v') + 1], 'mjpeg');
+  assert.match(card[card.indexOf('-vf') + 1], /^fps=1,scale=/);
+});
+
 test('starts a separate fragmented MP4 preview and serves it with the matching media type', () => {
   const { previews, spawned } = createPreviewHarness();
   const input = { type: 'url', url: 'rtmp://origin.example.com/live/pgm' };
@@ -222,7 +237,7 @@ test('publishes bounded Chinese diagnostics without source addresses or process 
   assert.doesNotMatch(JSON.stringify(descriptor), /origin|secret|args/i);
 });
 
-test('monitor preview is a separate one-frame session and publishes input metadata', () => {
+test('monitor preview is a separate 1 fps session and publishes input metadata', () => {
   const { previews, child, spawned } = createPreviewHarness();
   const input = { type: 'url', url: 'rtmp://origin.example.com/live/pgm' };
   const full = previews.start({ input });
@@ -298,6 +313,18 @@ test('relay preview ignores transient H264 attach errors while direct input stil
   const directPreview = direct.previews.start({ input: { type: 'url', url: 'rtmp://origin.example.com/live/pgm' } });
   direct.child.stderr.emit('data', Buffer.from('[h264 @ 0x123] decode_slice_header error\n'));
   assert.equal(direct.previews.describe(directPreview.id).state, 'failed');
+});
+
+test('an isolated relay diagnostic does not blank a flowing preview', () => {
+  const relay = createPreviewHarness({ previewSource: { kind: 'relay', previewMirror: { inputUrl: 'udp://127.0.0.1:56000' } } });
+  const preview = relay.previews.start({ input: { type: 'url', url: 'rtmp://example/live/a' }, format: 'mp4' });
+  relay.child.stderr.emit('data', Buffer.from('frame=   30 fps=30.0 q=8.0 size=      12KiB time=00:00:01.00 bitrate= 100.2kbits/s speed=1x\n'));
+  relay.child.stdout.emit('data', Buffer.from('fragment'));
+  relay.child.stderr.emit('data', Buffer.from('Error while decoding stream #0:0\n'));
+  assert.equal(relay.previews.describe(preview.id).state, 'receiving');
+  relay.previews.sessions.get(preview.id).lastOutputAt -= 3000;
+  relay.child.stderr.emit('data', Buffer.from('Error while decoding stream #0:0\n'));
+  assert.equal(relay.previews.describe(preview.id).state, 'failed');
 });
 
 test('classifies a missing input signal separately from a failed process', () => {
@@ -397,4 +424,48 @@ test('rebuilds a dead preview session instead of reusing its failed state', () =
   assert.notEqual(first.id, second.id);
   assert.equal(spawned.length, 2);
   assert.equal(previews.describe(second.id).state, 'connecting');
+});
+
+const captureInput = { type: 'capture', capture: { backend: 'decklink', device: 'Card A' } };
+
+test('start waits even when a closing thumbnail has already left the session map', async () => {
+  const { previews, child } = createPreviewHarness();
+  const card = previews.start({ input: captureInput, monitor: true });
+  const closed = previews.stopAndWait(card.id);
+  let started = false;
+  const pending = previews.withCaptureInput(captureInput, () => { started = true; });
+  await Promise.resolve();
+  assert.equal(started, false);
+  assert.throws(() => previews.start({ input: captureInput, monitor: true }), { statusCode: 409 });
+  child.emit('exit');
+  await Promise.all([closed, pending]);
+  assert.equal(started, true);
+  assert.equal(previews.captureReleases.size, 0);
+});
+
+test('foreground preview takes over a thumbnail and ignores repeated frames during signal loss', async () => {
+  const { previews, child, spawned } = createPreviewHarness();
+  previews.start({ input: captureInput, monitor: true });
+  const pending = previews.startPreview({ input: captureInput, format: 'mp4', audio: true });
+  assert.equal(child.killCalls, 1);
+  assert.equal(spawned.length, 1);
+  child.emit('exit');
+  const preview = await pending;
+  assert.equal(spawned.length, 2);
+  assert.throws(() => previews.start({ input: captureInput, monitor: true }), { statusCode: 409 });
+  const progress = 'frame=   15 fps=30.0 q=8.0 size= 12KiB time=00:00:01.00 bitrate= 100.2kbits/s speed=1x\n';
+  child.stderr.emit('data', Buffer.from('No input signal detected\n' + progress));
+  assert.equal(previews.describe(preview.id).state, 'no-signal');
+  child.stderr.emit('data', Buffer.from('Input returned\n' + progress));
+  assert.equal(previews.describe(preview.id).state, 'receiving');
+});
+
+test('an MP4 join always gets an independent initialization segment', () => {
+  const { previews } = createPreviewHarness();
+  const request = { input: { type: 'url', url: 'rtmp://example.org/live/pgm' }, format: 'mp4' };
+  const first = previews.start(request);
+  const second = previews.start(request);
+  assert.notEqual(first.id, second.id);
+  previews.attach(first.id, createResponse());
+  assert.throws(() => previews.attach(first.id, createResponse()), { statusCode: 409 });
 });

@@ -207,6 +207,26 @@ class StreamHubStore {
     return updated;
   }
 
+  reorder(collection, orderedIds) {
+    const current = this.list(collection);
+    const ids = Array.isArray(orderedIds) ? orderedIds.map(id => String(id || '')) : [];
+    const invalid = !Array.isArray(orderedIds)
+      || ids.some(id => !id)
+      || new Set(ids).size !== ids.length
+      || ids.length !== current.length;
+    const byId = new Map(current.map(item => [String(item.id || ''), item]));
+    if (invalid || ids.some(id => !byId.has(id))) {
+      const error = new Error('排序列表必须完整包含当前集合中的全部对象，且不能重复');
+      error.statusCode = 400;
+      throw error;
+    }
+    this.update(state => {
+      state[collection] = ids.map(id => byId.get(id));
+      return state;
+    });
+    return this.list(collection);
+  }
+
   remove(collection, id) {
     this.update(state => {
       state[collection] = (state[collection] || []).filter(item => item.id !== id);

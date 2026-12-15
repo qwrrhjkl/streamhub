@@ -227,7 +227,7 @@ function buildInputArgs(source, { forProbe = false } = {}) {
   if (source.type === 'playlist') {
     const manifestPath = String(source.manifestPath || '').trim();
     if (!manifestPath) throw new Error('Playlist source requires a concat manifest');
-    return ['-stream_loop', '-1', '-re', '-hwaccel', 'cuda', '-f', 'concat', '-safe', '0', '-i', manifestPath];
+    return [...(source.loop === false ? [] : ['-stream_loop', '-1']), '-re', ...(process.env.STREAMHUB_NVENC_ENABLED === '0' ? [] : ['-hwaccel', 'cuda']), '-f', 'concat', '-safe', '0', '-i', manifestPath];
   }
 
   if (source.type === 'capture') {
@@ -340,6 +340,7 @@ function resolvePipelineSource(pipeline, state = {}, options = {}) {
       name: input.name || (media && media.name) || '本地视频文件',
       type: 'file',
       path: filePath,
+      ...(input.mediaId ? { mediaIds: [input.mediaId] } : {}),
       loop: input.loop !== false,
       sharedRelay: true,
     };
@@ -420,7 +421,14 @@ function normalizeInputTimeline(source, encodingPlan) {
   );
 }
 
-function visualOverlayPlan(settings, source, { resetInputTimeline = false } = {}) {
+function slideshowLayerSize(resolution, layout) {
+  const [w, h] = resolution.split('x').map(Number);
+  const fraction = layout ? layout.width / 1920 : 1;
+  const even = value => Math.max(2, Math.round(value * fraction / 2) * 2);
+  return { width: even(w), height: even(h) };
+}
+
+function visualOverlayPlan(settings, source, { resetInputTimeline = false, switchable = false } = {}) {
   const merged = mergeSettings(settings);
   const { firstVisualInputIndex } = sourceInputLayout(source);
   const customFallback = source && source.type === 'fallback' && source.fallbackKind === 'custom';
@@ -436,9 +444,14 @@ function visualOverlayPlan(settings, source, { resetInputTimeline = false } = {}
         ? [{ ...merged.slideshow.images[0], layout: merged.slideshow.layout, kind: 'static-slide' }]
         : []),
   ];
-  if (!layers.length && !customFallback && !resetInputTimeline) return null;
+  if (!layers.length && !customFallback && !resetInputTimeline && !switchable) return null;
 
   const inputArgs = [];
+  const localVideo = ['playlist', 'file'].includes(source?.type);
+  const alignSlides = localVideo && layers.some(layer => layer.kind === 'slideshow-cache');
+  const fps = filterFrameRate(merged.video.fps);
+  const size = /^(\d+)x(\d+)$/.exec(merged.video.outputResolution);
+  const outputScale = (alignSlides || switchable) && size ? `scale=${size[1]}:${size[2]},setsar=1,` : '';
   const sourceFilter = customFallback
     ? (() => {
       if (source.fallbackImagePrepared) {
@@ -449,7 +462,11 @@ function visualOverlayPlan(settings, source, { resetInputTimeline = false } = {}
       const safeHeight = Number.isFinite(height) && height > 0 ? height : 1080;
       return `[0:v]scale=${safeWidth}:${safeHeight}:force_original_aspect_ratio=decrease,pad=${safeWidth}:${safeHeight}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=${filterFrameRate(merged.video.fps)},settb=AVTB,setpts=PTS-STARTPTS[source0]`;
     })()
-    : `[0:v]fps=${filterFrameRate(merged.video.fps)},settb=AVTB${resetInputTimeline ? ',setpts=PTS-STARTPTS' : ''}[source0]`;
+    // File and concat timestamps already share the demuxer's origin. Pad a
+    // late first frame instead of moving it ahead of its matching audio.
+    : localVideo
+      ? `[0:v]fps=${fps}:start_time=0,${outputScale}settb=AVTB[source0]`
+      : `[0:v]fps=${fps},${outputScale}settb=AVTB${resetInputTimeline ? ',setpts=PTS-STARTPTS' : ''}[source0]`;
   const filters = [sourceFilter];
   let sourceLabel = 'source0';
   layers.forEach((layer, index) => {
@@ -461,8 +478,15 @@ function visualOverlayPlan(settings, source, { resetInputTimeline = false } = {}
     const scaleHeight = layout ? '-1' : 'main_h';
     const overlayX = layout ? `main_w*${formatFilterNumber(layout.x / 1920)}` : '0';
     const overlayY = layout ? `main_h*${formatFilterNumber(layout.y / 1080)}` : '0';
-    filters.push(`[${inputIndex}:v]settb=AVTB,setpts=PTS-STARTPTS[layerInput${index}]`);
-    if (layer.kind === 'static-slide' && layout) {
+    // Cache and output use the same frame rate. Keep both clocks continuous across MOV loops.
+    const layerClock = alignSlides && layer.kind === 'slideshow-cache' ? `N/(${fps}*TB)` : 'PTS-STARTPTS';
+    filters.push(`[${inputIndex}:v]settb=AVTB,setpts=${layerClock}[layerInput${index}]`);
+    const fixedSlide = switchable && size && layer.kind === 'slideshow-cache';
+    if (fixedSlide) {
+      // The cache already matches the output aspect ratio. Scale only the overlay.
+      const { width, height } = slideshowLayerSize(merged.video.outputResolution, layout);
+      filters.push(`[layerInput${index}]scale=${width}:${height},format=yuva420p[layer${index}]`);
+    } else if (layer.kind === 'static-slide' && layout) {
       filters.push(
         `[layerInput${index}][${sourceLabel}]scale2ref=w=main_w:h=main_h:force_original_aspect_ratio=decrease[slideFit${index}][slideBase${index}]`,
         `[slideFit${index}]format=rgba,pad=w='if(gt(a,16/9),iw,ih*16/9)':h='if(gt(a,16/9),iw/(16/9),ih)':x=(ow-iw)/2:y=(oh-ih)/2:color=black@0[slideFrame${index}]`,
@@ -473,10 +497,12 @@ function visualOverlayPlan(settings, source, { resetInputTimeline = false } = {}
         `[layerInput${index}][${sourceLabel}]scale2ref=w=${scaleWidth}:h=${scaleHeight}[layer${index}][base${index}]`,
       );
     }
+    const base = fixedSlide ? sourceLabel : `base${index}`;
+    const overlayFormat = switchable ? 'yuv420' : 'auto';
     const isLast = index === layers.length - 1;
     const outputLabel = isLast ? 'vout' : `composite${index}`;
     filters.push(
-      `[base${index}][layer${index}]overlay=${overlayX}:${overlayY}:format=auto:shortest=0:eof_action=repeat:repeatlast=1${isLast ? ',format=yuv420p' : ''}[${outputLabel}]`,
+      `[${base}][layer${index}]overlay=${overlayX}:${overlayY}:format=${overlayFormat}:shortest=0:eof_action=repeat:repeatlast=1${isLast ? ',format=yuv420p' : ''}[${outputLabel}]`,
     );
     sourceLabel = outputLabel;
   });
@@ -489,9 +515,11 @@ function visualOverlayPlan(settings, source, { resetInputTimeline = false } = {}
 }
 
 function inputTimelineAudioArgs(source, encodingPlan) {
-  return normalizeInputTimeline(source, encodingPlan)
-    ? ['-filter:a:0', 'asetpts=PTS-STARTPTS']
-    : [];
+  if (!normalizeInputTimeline(source, encodingPlan)) return [];
+  const filter = ['file', 'playlist'].includes(source.type)
+    ? 'aresample=async=1:first_pts=0'
+    : 'asetpts=PTS-STARTPTS';
+  return ['-filter:a:0', filter];
 }
 
 function mapArgs(source, hasWatermark = false) {
@@ -878,7 +906,12 @@ function buildSharedRelayArgs(
   if (recordingMirror && !recordingMirror.outputUrl) throw new Error('Recording mirror output is required');
   const merged = mergeSettings(settings);
   const encodingPlan = resolveEncodingPlan(source, merged);
+  // A scene can end at any video frame. Avoid references to future frames and
+  // packetize AAC frames individually so the last PES cannot span the take.
+  const switchable = Boolean(source.sceneId && encodingPlan.videoEncoder !== 'copy');
+  if (switchable) merged.live = { ...merged.live, bFrames: 0, repeatHeaders: true };
   const overlays = visualOverlayPlan(merged, source, {
+    switchable,
     resetInputTimeline: normalizeInputTimeline(source, encodingPlan),
   });
   const overlayActive = Boolean(overlays && overlays.overlayActive);
@@ -887,15 +920,24 @@ function buildSharedRelayArgs(
     ...(previewMirror ? [previewMirror] : []),
     ...(recordingMirror ? [recordingMirror] : []),
   ];
-  const teeOptions = teeChannels.length === 1
-    ? SHARED_RELAY_MPEGTS_OPTIONS
-    : `${SHARED_RELAY_MPEGTS_OPTIONS}:onfail=ignore`;
+  // A continuous FLV/fMP4 consumer keeps the first decoder configuration.
+  // Keep the VUI and field order stable across SDI, file and network inputs.
+  const hd = Number(String(merged.video.outputResolution).split('x')[1]) >= 720;
+  const color = hd ? 'bt709' : 'smpte170m';
+  const mux = SHARED_RELAY_MPEGTS_OPTIONS + (switchable ? ':pes_payload_size=0' : '');
+  const teeOptions = teeChannels.length === 1 ? mux : `${mux}:onfail=ignore`;
   return [
     '-hide_banner', '-nostdin', '-stats_period', '1',
+    // Prevent two simultaneous filter graphs from each creating a full CPU-sized pool.
+    ...(switchable ? ['-filter_complex_threads', '4'] : []),
     ...buildInputArgs(source),
     ...(overlays ? overlays.args : []),
     ...mapArgs(source, Boolean(overlays)),
     ...videoArgs(merged, encodingPlan, overlayActive),
+    ...(switchable ? [
+      '-field_order', 'progressive', '-colorspace', color, '-color_primaries', color, '-color_trc', color,
+      '-fps_mode:v', 'cfr',
+    ] : []),
     ...(options.denseStartupKeyframes === true && encodingPlan.videoEncoder !== 'copy'
       ? [
         '-force_key_frames', 'expr:if(lt(n_forced,6),gte(t,n_forced*0.5),0)',
@@ -910,21 +952,28 @@ function buildSharedRelayArgs(
   ];
 }
 
-function previewOutputArgs({ audio = false, format = 'mpjpeg', monitor = false } = {}) {
+function previewOutputArgs({ audioInputIndex = 0, audio = false, format = 'mpjpeg', monitor = false, copyVideo = false } = {}) {
   const wantsMp4 = String(format || '').toLowerCase() === 'mp4';
   const maxWidth = monitor ? 480 : 1280;
-  const videoFilter = `${monitor ? 'fps=1,' : ''}scale=trunc(min(${maxWidth}\\,iw)/2)*2:-2:force_original_aspect_ratio=decrease`;
+  const cadence = monitor ? 'fps=1,' : '';
+  const videoFilter = `${cadence}scale=trunc(min(${maxWidth}\\,iw)/2)*2:-2:force_original_aspect_ratio=decrease`;
   return [
     '-map', '0:v:0?',
-    ...(wantsMp4 && audio ? ['-map', '0:a:0?'] : ['-an']),
-    '-vf', videoFilter,
+    ...(wantsMp4 && audio ? ['-map', `${audioInputIndex}:a:0?`] : ['-an']),
+    ...(wantsMp4 ? [] : ['-vf', videoFilter]),
     ...(monitor ? ['-threads', '1'] : []),
     ...(wantsMp4
       ? [
-        '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency',
-        '-pix_fmt', 'yuv420p', '-profile:v', 'baseline', '-g', '30', '-keyint_min', '30', '-sc_threshold', '0',
+        ...(copyVideo ? ['-c:v', 'copy'] : [
+          '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '16',
+          '-pix_fmt', 'yuv420p', '-profile:v', 'baseline', '-fps_mode', 'passthrough',
+        ]),
         ...(audio ? ['-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2'] : ['-an']),
-        '-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
+        '-max_interleave_delta', '200000',
+        '-f', 'mp4', '-movflags', copyVideo
+          ? 'frag_keyframe+empty_moov+default_base_moof+delay_moov'
+          : 'frag_keyframe+empty_moov+default_base_moof',
+        '-frag_duration', '200000', '-flush_packets', '1',
       ]
       : ['-c:v', 'mjpeg', '-q:v', monitor ? '8' : '5', '-f', 'mpjpeg', '-boundary_tag', 'streamhub-preview']),
     'pipe:1',
@@ -935,14 +984,14 @@ function buildDirectPreviewArgs(source, options = {}) {
   return [
     '-hide_banner', '-nostdin', '-stats_period', '1',
     ...buildInputArgs(source),
-    ...previewOutputArgs(options),
+    ...previewOutputArgs({ ...options, audioInputIndex: sourceInputLayout(source).audioInputIndex }),
   ];
 }
 
 function buildRelayPreviewArgs(channel, options = {}) {
   if (!channel || !channel.inputUrl) throw new Error('Preview relay channel input is required');
   const probesize = options.monitor ? '1048576' : '5000000';
-  const analyzeduration = options.monitor ? '1000000' : '5000000';
+  const analyzeduration = options.monitor ? '1000000' : '2000000';
   return [
     '-hide_banner', '-nostdin', '-stats_period', '1',
     '-fflags', '+genpts',
@@ -950,7 +999,8 @@ function buildRelayPreviewArgs(channel, options = {}) {
     '-max_delay', '0',
     '-dts_delta_threshold', '0.1',
     '-probesize', probesize,
-    '-analyzeduration', analyzeduration,
+    '-analyzeduration', channel.inputUrl === 'pipe:0' ? '500000' : analyzeduration,
+    ...(channel.inputUrl === 'pipe:0' ? ['-f', 'mpegts'] : []),
     '-i', channel.inputUrl,
     ...previewOutputArgs(options),
   ];
@@ -1018,6 +1068,7 @@ function buildTeeOutputArgs(source, destinations, settings) {
 
 module.exports = {
   DEFAULT_SETTINGS,
+  slideshowLayerSize,
   mergeSettings,
   buildDestinationUrl,
   buildInputArgs,

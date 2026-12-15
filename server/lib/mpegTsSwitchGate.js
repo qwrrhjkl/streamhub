@@ -1,3 +1,4 @@
+const { timestampFields, unwrapNear } = require('./mpegTsTimeline');
 const TS_PACKET_SIZE = 188;
 const TS_SYNC_BYTE = 0x47;
 const DEFAULT_MAX_BUFFERED_BYTES = 32 * 1024 * 1024;
@@ -88,24 +89,6 @@ function discontinuityPacket(pid, continuityCounter = 0) {
   return packet;
 }
 
-function annexBNalTypes(buffer, videoType) {
-  const types = new Set();
-  for (let offset = 0; offset + 4 < buffer.length; offset += 1) {
-    let nalOffset = -1;
-    if (buffer[offset] === 0x00 && buffer[offset + 1] === 0x00 && buffer[offset + 2] === 0x01) nalOffset = offset + 3;
-    else if (
-      buffer[offset] === 0x00 && buffer[offset + 1] === 0x00
-      && buffer[offset + 2] === 0x00 && buffer[offset + 3] === 0x01
-    ) nalOffset = offset + 4;
-    if (nalOffset >= 0 && nalOffset < buffer.length) {
-      types.add(videoType === HEVC_STREAM_TYPE
-        ? (buffer[nalOffset] >> 1) & 0x3f
-        : buffer[nalOffset] & 0x1f);
-    }
-  }
-  return types;
-}
-
 function parameterSetTypes(videoType) {
   return videoType === HEVC_STREAM_TYPE ? [32, 33, 34] : [7, 8];
 }
@@ -128,6 +111,10 @@ class MpegTsVideoBoundaryTracker {
   constructor() {
     this.pmtPid = null;
     this.videoPid = null;
+    this.audioPid = null;
+    this.lastAudioPts = null;
+    this.audioStep = null;
+    this.skippedBoundaries = 0;
   }
 
   observePacket(packet) {
@@ -140,7 +127,17 @@ class MpegTsVideoBoundaryTracker {
       if (pmtPid !== null) this.pmtPid = pmtPid;
     } else if (this.pmtPid !== null && pid === this.pmtPid) {
       const pmt = parsePmt(packet);
-      if (pmt) this.videoPid = pmt.videoPid;
+      if (pmt) {
+        this.videoPid = pmt.videoPid;
+        this.audioPid = pmt.audioPid;
+      }
+    } else if (pid === this.audioPid && (packet[1] & 0x40)) {
+      const pts = timestampFields(packet).find(field => field.kind === 'pts');
+      if (pts) {
+        const value = unwrapNear(pts.value, this.lastAudioPts);
+        if (this.lastAudioPts !== null) this.audioStep = value - this.lastAudioPts;
+        this.lastAudioPts = value;
+      }
     }
     return this.videoPid !== null && pid === this.videoPid && Boolean(packet[1] & 0x40);
   }
@@ -153,14 +150,27 @@ class MpegTsVideoBoundaryTracker {
 
   nextVideoPesStart(buffer) {
     for (let offset = 0; offset + TS_PACKET_SIZE <= buffer.length; offset += TS_PACKET_SIZE) {
-      if (this.observePacket(buffer.subarray(offset, offset + TS_PACKET_SIZE))) return offset;
+      const packet = buffer.subarray(offset, offset + TS_PACKET_SIZE);
+      if (!this.observePacket(packet)) continue;
+      // A previously emitted AAC frame can still be playing at this picture.
+      // Prefer the next closely aligned picture, bounded to four extra frames.
+      if (this.audioStep > 0n && this.audioStep <= 3000n && this.skippedBoundaries < 4) {
+        const pts = timestampFields(packet).find(field => field.kind === 'pts');
+        if (pts && this.lastAudioPts + this.audioStep - unwrapNear(pts.value, this.lastAudioPts) > 540n) {
+          this.skippedBoundaries += 1;
+          continue;
+        }
+      }
+      return offset;
     }
     return -1;
   }
 }
 
 class MpegTsSwitchGate {
-  constructor({ maxBufferedBytes = DEFAULT_MAX_BUFFERED_BYTES } = {}) {
+  constructor({ maxBufferedBytes = DEFAULT_MAX_BUFFERED_BYTES, warmupMs = 0 } = {}) {
+    this.warmupTicks = BigInt(Math.round(Math.max(0, Number(warmupMs) || 0) * 90));
+    this.tracks = new Map();
     this.maxBufferedBytes = Math.max(TS_PACKET_SIZE * 3, Number(maxBufferedBytes) || DEFAULT_MAX_BUFFERED_BYTES);
     this.pending = Buffer.alloc(0);
     this.bufferedBytes = 0;
@@ -172,7 +182,8 @@ class MpegTsSwitchGate {
     this.videoType = null;
     this.audioPid = null;
     this.videoPesPackets = [];
-    this.videoElementaryParts = [];
+    this.nalTypes = new Set();
+    this.nalPrefix = 0xffffff;
     this.parameterPesByType = new Map();
     this.randomAccessStarted = false;
     this.randomAccessComplete = false;
@@ -183,7 +194,7 @@ class MpegTsSwitchGate {
   push(chunk) {
     if (!Buffer.isBuffer(chunk) || chunk.length === 0) return this.ready;
     this.bufferedBytes += chunk.length;
-    if (!this.ready && this.bufferedBytes > this.maxBufferedBytes) {
+    if (this.bufferedBytes > this.maxBufferedBytes) {
       throw new Error(`候选节目预热数据超过 ${this.maxBufferedBytes} 字节上限`);
     }
     this.pending = this.pending.length ? Buffer.concat([this.pending, chunk]) : Buffer.from(chunk);
@@ -207,6 +218,37 @@ class MpegTsSwitchGate {
     this.pending = Buffer.from(this.pending.subarray(offset));
   }
 
+  observeClock(packet) {
+    if (!this.warmupTicks || !(packet[1] & 0x40)) return;
+    const pid = packetPid(packet);
+    if (pid !== this.videoPid && pid !== this.audioPid) return;
+    const fields = timestampFields(packet);
+    const stamp = fields.find(f => f.kind === 'dts') || fields.find(f => f.kind === 'pts');
+    if (!stamp) return;
+    const track = this.tracks.get(pid);
+    if (!track) this.tracks.set(pid, { start: stamp.value, last: stamp.value, count: 1 });
+    else {
+      const current = unwrapNear(stamp.value, track.last);
+      if (current < track.last || current - track.last > 45000n) {
+        throw new Error('候选节目预热时音视频时间戳不连续，保留原节目');
+      }
+      track.last = current;
+      track.count += 1;
+    }
+  }
+
+  checkReady() {
+    if (!this.randomAccessComplete || (this.audioPid !== null && !this.alignedAudioStarted)) return;
+    if (this.warmupTicks) {
+      for (const pid of [this.videoPid, this.audioPid]) {
+        if (pid === null) continue;
+        const track = this.tracks.get(pid);
+        if (!track || track.count < 3 || track.last - track.start < this.warmupTicks) return;
+      }
+    }
+    this.ready = true;
+  }
+
   consumePacket(packet) {
     if (this.ready) {
       this.cleanPackets.push(packet);
@@ -227,7 +269,8 @@ class MpegTsSwitchGate {
         if (this.videoPid !== pmt.videoPid || this.videoType !== pmt.videoType) {
           this.parameterPesByType.clear();
           this.videoPesPackets = [];
-          this.videoElementaryParts = [];
+          this.nalTypes = new Set();
+          this.nalPrefix = 0xffffff;
         }
         this.pmtPacket = packet;
         this.videoPid = pmt.videoPid;
@@ -238,15 +281,17 @@ class MpegTsSwitchGate {
 
     if (!this.patPacket || !this.pmtPacket || this.videoPid === null) return;
 
+    if (this.randomAccessStarted) this.observeClock(packet);
     if (pid === this.videoPid) {
       if (payloadStart) {
         if (this.videoPesPackets.length) this.finishVideoPes();
         if (this.randomAccessStarted) {
           this.randomAccessComplete = true;
-          if (this.audioPid === null || this.alignedAudioStarted) this.ready = true;
+          this.checkReady();
         }
         this.videoPesPackets = [];
-        this.videoElementaryParts = [];
+        this.nalTypes = new Set();
+        this.nalPrefix = 0xffffff;
       }
       if (this.ready) {
         this.cleanPackets.push(packet);
@@ -256,11 +301,24 @@ class MpegTsSwitchGate {
         if (this.randomAccessStarted) this.cleanPackets.push(packet);
         return;
       }
+      if (this.randomAccessStarted) {
+        this.cleanPackets.push(packet);
+        return;
+      }
       this.videoPesPackets.push(packet);
-      const elementary = elementaryPayload(packet);
-      if (elementary.length) this.videoElementaryParts.push(elementary);
-      if (this.randomAccessStarted) this.cleanPackets.push(packet);
-      else this.tryStartRandomAccess();
+      // Track Annex B start codes across TS packets without rescanning a growing frame.
+      if (!hasVideoCodingLayer(this.nalTypes, this.videoType)) {
+        for (const byte of elementaryPayload(packet)) {
+          if (this.nalPrefix === 1) {
+            this.nalTypes.add(this.videoType === HEVC_STREAM_TYPE ? (byte >> 1) & 63 : byte & 31);
+            if (hasVideoCodingLayer(this.nalTypes, this.videoType)) {
+              this.tryStartRandomAccess();
+              break;
+            }
+          }
+          this.nalPrefix = ((this.nalPrefix << 8) | byte) & 0xffffff;
+        }
+      }
       return;
     }
 
@@ -271,7 +329,7 @@ class MpegTsSwitchGate {
       }
       this.alignedAudioStarted = true;
       this.cleanPackets.push(packet);
-      if (this.randomAccessComplete) this.ready = true;
+      this.checkReady();
       return;
     }
     if (this.audioPid !== null && pid === this.audioPid && !this.alignedAudioStarted) return;
@@ -280,7 +338,7 @@ class MpegTsSwitchGate {
 
   finishVideoPes() {
     if (!this.videoPesPackets.length || this.randomAccessStarted) return;
-    const types = annexBNalTypes(Buffer.concat(this.videoElementaryParts), this.videoType);
+    const types = this.nalTypes;
     if (hasVideoCodingLayer(types, this.videoType)) return;
     const record = { packets: this.videoPesPackets.map(packet => Buffer.from(packet)) };
     for (const type of parameterSetTypes(this.videoType)) {
@@ -289,7 +347,7 @@ class MpegTsSwitchGate {
   }
 
   tryStartRandomAccess() {
-    const types = annexBNalTypes(Buffer.concat(this.videoElementaryParts), this.videoType);
+    const types = this.nalTypes;
     if (!hasRandomAccess(types, this.videoType)) return false;
     const records = [];
     const seen = new Set();
@@ -314,6 +372,7 @@ class MpegTsSwitchGate {
       ...records.flatMap(record => record.packets),
       ...this.videoPesPackets,
     ];
+    this.observeClock(this.videoPesPackets[0]);
     this.randomAccessStarted = true;
     return true;
   }

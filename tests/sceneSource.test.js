@@ -48,6 +48,55 @@ test('scene source resolves stream scenes as pull inputs', t => {
   assert.equal(source.sceneId, 'scene-stream');
 });
 
+test('scene room resolves by ID and follows room availability', () => {
+  const state = {
+    rooms: [{ id: 'local', name: 'Studio', streamName: 'pgm' }],
+    scenes: [{ id: 's', name: 'Main', sourceType: 'room', roomId: 'local' }],
+  };
+  const source = resolveSceneSource('s', state, os.tmpdir());
+  assert.equal(source.roomId, 'local');
+  assert.match(source.url, /\/live\/pgm$/);
+  state.rooms[0].enabled = false;
+  assert.throws(() => resolveSceneSource('s', state, os.tmpdir()), /直播间/);
+});
+
+test('scene preview maps embedded DeckLink and separate ALSA audio', () => {
+  const { buildDirectPreviewArgs } = require('../server/lib/ffmpegBuilder');
+  const scene = { id: 'cam', name: 'PGM', sourceType: 'capture' };
+  const args = capture => {
+    const source = resolveSceneSource('cam', { scenes: [{ ...scene, capture }] }, os.tmpdir());
+    return buildDirectPreviewArgs(source, { format: 'mp4', audio: true });
+  };
+  const deck = args({ backend: 'decklink', device: 'Duo', formatCode: 'Hp50', rawFormat: 'uyvy422', audioChannels: 8 });
+  assert.equal(deck[deck.indexOf('-format_code') + 1], 'Hp50');
+  assert.equal(deck[deck.indexOf('-channels') + 1], '8');
+  assert.ok(deck.includes('0:a:0?'));
+  const usb = args({ backend: 'v4l2', videoDevice: '/dev/video0', audioDevice: 'hw:1,0' });
+  assert.ok(usb.includes('1:a:0?'));
+  assert.throws(() => args({ backend: 'decklink', device: 'Duo', audioChannels: 5 }), /声道/);
+});
+
+test('scene updates, takes and task assignments respect the same capture lease', t => {
+  const { StudioManager } = require('../server/lib/studioManager');
+  const { StreamHubStore } = require('../server/lib/store');
+  const { assertUniqueCaptureInput } = require('../server/lib/captureInputs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'scene-card-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = new StreamHubStore(root);
+  const studio = new StudioManager({ rootDir: root, store });
+  const camera = device => ({ name: device, sourceType: 'capture', capture: { backend: 'decklink', device } });
+  const a = studio.createScene(camera('Duo 1'));
+  const b = studio.createScene(camera('Duo 2'));
+  const task = scene => ({ name: scene.name, input: { type: 'scene', sceneId: scene.id } });
+  const first = store.create('pipelines', task(a), 'pipe');
+  store.create('pipelines', task(b), 'pipe');
+  assert.throws(() => assertUniqueCaptureInput(store.list('pipelines'), task(a), '', store.getState()), /占用/);
+  assert.throws(() => studio.updateScene(b.id, camera('DUO 1')), /占用/);
+  assert.throws(() => studio.sceneSnapshot(first.id, b.id), /占用/);
+  assert.throws(() => studio.removeScene(a.id), /引用/);
+  assert.equal(studio.sceneSnapshot(first.id, a.id).source.capture.device, 'Duo 1');
+});
+
 test('pipeline source delegates scene inputs to the runtime resolver', () => {
   let requestedScene = '';
   const source = resolvePipelineSource(

@@ -12,10 +12,13 @@ const {
   createLiveDelayChannel,
   createFallbackSource,
   mergeSettings,
+  slideshowLayerSize,
   resolveEncodingPlan,
   resolvePipelineSource,
   sourceFingerprint,
 } = require('./ffmpegBuilder');
+const { captureInputResource } = require('./captureInputs');
+const { effectiveSceneSettings } = require('./studioModel');
 const { resolveSceneSource } = require('./sceneSource');
 const { checkEncoderAvailability, checkNvencAvailability } = require('./encoderCapabilities');
 const {
@@ -603,6 +606,19 @@ function reportDestinationSnapshot(destination = {}) {
     type: destination.type || '',
     enabled: destination.enabled !== false,
   };
+}
+
+function sameSignal(a, b) {
+  if (!a || !b) return false;
+  if (a.sceneId && a.sceneId === b.sceneId) return true;
+  if (a.type === 'capture' && b.type === 'capture') {
+    const key = captureInputResource({ input: a })?.key;
+    return Boolean(key && key === captureInputResource({ input: b })?.key);
+  }
+  if (a.roomId && a.roomId === b.roomId) return true;
+  if (a.url && a.url === b.url) return true;
+  if (a.path && a.path === b.path) return true;
+  return Boolean(a.mediaIds?.some(id => b.mediaIds?.includes(id)));
 }
 
 class ProcessManager {
@@ -1535,9 +1551,15 @@ class ProcessManager {
       const workerMetrics = copyMode
         ? Object.fromEntries(Object.entries(latestWorkerMetrics).filter(([key]) => !['speed', 'dup', 'drop'].includes(key)))
         : latestWorkerMetrics;
+      // The destination worker survives a scene change. Its frame/time pair
+      // stays on one clock while the incoming encoder starts counting at zero.
+      const continuousWorker = !copyMode && hasFiniteMetric(workerMetrics, 'frame')
+        && hasFiniteMetric(workerMetrics, 'timeSec');
       return {
         ...workerMetrics,
         ...relayFallback,
+        ...(continuousWorker ? { frame: workerMetrics.frame, timeSec: workerMetrics.timeSec,
+          fps: workerMetrics.fps || relayFps, speed: workerMetrics.speed } : {}),
         targetFps: copyMode ? relayFps : session.targetFps,
         expectedBitrateKbps: copyMode && positiveFinite(relayMetrics.bitrateKbps) > 0
           ? positiveFinite(relayMetrics.bitrateKbps)
@@ -1610,6 +1632,7 @@ class ProcessManager {
       source,
       relayTargets,
       settings,
+      null, null, { denseStartupKeyframes: !assign && source.type === 'capture' },
     );
     const process = this.spawnFFmpeg(
       'pipeline',
@@ -1665,11 +1688,13 @@ class ProcessManager {
           queueMicrotask(() => this.handleSourceProcessExit(session, process));
         },
         onSourceFailure: (process, message) => {
-          // DeckLink 打开瞬间首帧常报 "No input signal detected"（信号尚未稳定），
-          // 而候选采集进程带 -signal_loss_action repeat，不会因瞬时无信号退出。
-          // 切换提交前不 abort，交由 onExit 与 switchTimeout 兜底，避免误杀"信号已恢复"的恢复切换。
-          if (!committed) return;
-          this.handleSourceFailureSignal(session, process, message);
+          if (!committed && source.type === 'capture' && /no (?:input )?signal/i.test(message)) {
+            transition.setSignalLost(true);
+          } else if (committed) this.handleSourceFailureSignal(session, process, message);
+        },
+        onSourceRecovered: process => {
+          if (!committed) transition.setSignalLost(false);
+          else this.handleSourceRecoverySignal(session, process);
         },
       });
       await transition.ready;
@@ -1702,6 +1727,7 @@ class ProcessManager {
         try { await transition.ready; } catch {}
         if (candidate && candidate !== previousProcess && typeof candidate.stop === 'function') {
           try { candidate.stop(); } catch {}
+          if (source.type === 'capture') await candidate.exitPromise;
         }
       }
       throw error;
@@ -1739,6 +1765,7 @@ class ProcessManager {
           inputTransport: 'tcp-server',
           outputTransport: 'tcp-server',
           packetizeMpegTs: true,
+          paceScenes: Boolean(session.source.sceneId && session.encodingPlan?.videoEncoder !== 'copy'),
           onOverflow: error => this.handleLiveDelayFailure(session, error),
           onError: error => this.handleLiveDelayFailure(session, error),
           onReady: () => {
@@ -2258,6 +2285,8 @@ class ProcessManager {
     const source = resolvePipelineSource(pipeline, state, {
       resolveSceneSource: (sceneId, sceneState) => resolveSceneSource(sceneId, sceneState, this.rootDir),
     });
+    if (source.sceneId || this.signalOwner(source, pipelineId)?.source?.sceneId) this.assertProgramAvailable(source, pipelineId);
+    this.assertCaptureAvailable(source, pipelineId);
     this.ensureDecklinkAvailable(source);
     const configuredDestinations = (pipeline.destinationIds || [])
       .map(id => state.destinations.find(item => item.id === id))
@@ -2265,7 +2294,8 @@ class ProcessManager {
     const destinations = configuredDestinations.filter(item => item.enabled !== false);
     if (!destinations.length) throw new Error('管线没有启用的输出目标');
 
-    const settings = mergeSettings(pipeline.settings);
+    const scene = source.sceneId && state.scenes.find(item => item.id === source.sceneId);
+    const settings = mergeSettings(scene ? effectiveSceneSettings(pipeline.settings || {}, scene) : pipeline.settings);
     validateStaticWatermarkFiles(settings);
     const encodingPlan = resolveEncodingPlan(source, settings);
     const mode = settings.live.delayEnabled
@@ -2285,10 +2315,18 @@ class ProcessManager {
     }
     if (existingSession) this.stopPipeline(pipelineId);
     if (settings.slideshow.images.length) {
+      let resolution = settings.video.outputResolution;
+      // Render the transparent layer once at its on-air size. Decoding full-size
+      // ARGB frames in both encoders is costly during a scene handoff.
+      if (mode === 'shared-relay' && source.sceneId && settings.slideshow.images.length > 1
+          && settings.slideshow.layout?.width < 1920 && /^\d+x\d+$/.test(resolution)) {
+        const { width, height } = slideshowLayerSize(resolution, settings.slideshow.layout);
+        if (width >= 16 && height >= 16) resolution = `${width}x${height}`;
+      }
       const prepared = this.prepareSlideshow({
         rootDir: this.rootDir,
         slideshow: settings.slideshow,
-        resolution: settings.video.outputResolution,
+        resolution,
         fps: settings.video.fps,
         binaries: this.mediaBinaries,
       });
@@ -2338,10 +2376,11 @@ class ProcessManager {
       program: {
         pipelineId,
         kind: 'original',
-        label: '原直播源',
+        label: scene?.name || '原直播源',
+        sceneId: source.sceneId || '',
         sourceLabel: source.name || pipeline.name || '原直播源',
         switchedAt: new Date().toISOString(),
-        mediaIds: [],
+        mediaIds: source.mediaIds || [],
       },
     };
 
@@ -2437,12 +2476,45 @@ class ProcessManager {
     return { ok: true, reconciled };
   }
 
+  signalOwner(source, excludeId = '') {
+    for (const session of this.sessions.values()) {
+      if (session.pipelineId === excludeId || session.intentionalStop || ['error', 'stopped'].includes(session.status)) continue;
+      const active = session.status === 'fallback' ? session.originalSource : session.source;
+      if ([active, session.pendingProgramSource].some(item => sameSignal(item, source))) return session;
+    }
+    return null;
+  }
+
+  assertProgramAvailable(source, pipelineId) {
+    const owner = this.signalOwner(source, pipelineId);
+    if (owner) throw Object.assign(new Error(`该信号正在由分发任务“${owner.name || owner.pipelineId}”使用`), { statusCode: 409 });
+  }
+
+  assertCaptureAvailable(source, excludeId = '') {
+    const resource = captureInputResource({ input: source });
+    if (!resource) return;
+    for (const session of this.sessions.values()) {
+      if (session.pipelineId === excludeId || session.intentionalStop) continue;
+      const occupied = [session.source, session.status === 'fallback' && session.originalSource, session.pendingProgramSource]
+        .some(input => captureInputResource({ input })?.key === resource.key);
+      if (occupied) {
+        const error = new Error(`${resource.label}已被分发任务“${session.name || session.pipelineId}”占用`);
+        error.statusCode = 409;
+        throw error;
+      }
+    }
+  }
+
   findPreviewSource(source) {
     const fingerprint = sourceFingerprint(source);
     for (const session of this.sessions.values()) {
-      if (!['running', 'fallback'].includes(session.status) || session.sourceFingerprint !== fingerprint) continue;
+      if (!['running', 'fallback'].includes(session.status) || session.intentionalStop) continue;
+      const active = session.status === 'fallback' ? session.originalSource : session.source;
+      const resource = captureInputResource({ input: source });
+      if (resource ? resource.key !== captureInputResource({ input: active })?.key
+        : session.sourceFingerprint !== fingerprint) continue;
       if (session.mode === 'shared-relay' && session.previewMirror) {
-        return { kind: 'relay', previewMirror: { ...session.previewMirror } };
+        return this.findProgramPreviewSource(session.pipelineId);
       }
       if (session.status === 'fallback' && session.source.type === 'fallback') {
         return { kind: 'fallback', source: { ...session.source } };
@@ -2466,9 +2538,14 @@ class ProcessManager {
     const session = this.sessions.get(pipelineId);
     if (!session || !['running', 'fallback'].includes(session.status)) return null;
     if (session.mode !== 'shared-relay' || !session.previewMirror) return null;
+    const bridge = this.relayBufferFor(session);
     return {
       kind: 'relay',
+      subscribe: bridge?.subscribePreview?.bind(bridge),
       previewMirror: { ...session.previewMirror },
+      // Only bypass video encoding for a known browser-compatible PGM.
+      copyPreviewVideo: ['libx264', 'h264_nvenc', 'h264_qsv', 'h264_amf'].includes(session.encodingPlan?.videoEncoder)
+        && ['yuv420p', 'nv12'].includes(session.settings?.live?.pixelFormat || 'yuv420p'),
       sourceLabel: session.program && session.program.label || session.name || '当前节目',
       epoch: session.program && session.program.switchedAt || '',
     };
@@ -2499,7 +2576,20 @@ class ProcessManager {
   }
 
   async transitionProgram(session, { source, settings, program }) {
+    this.assertProgramAvailable(source, session.pipelineId);
+    if (session.source?.type === 'capture' && sameSignal(session.source, source)) {
+      throw Object.assign(new Error('该采集接口已在当前节目播出'), { statusCode: 409 });
+    }
     const nextSettings = mergeSettings(settings);
+    const slides = session.pipelineOriginalSettings?.slideshow;
+    if (nextSettings.slideshow.images.length > 1) {
+      const same = slides?.images?.length === nextSettings.slideshow.images.length
+        && slides.images.every((image, i) => image.path === nextSettings.slideshow.images[i].path);
+      if (!same || slides.intervalMs !== nextSettings.slideshow.intervalMs || !slides.preparedPath) {
+        throw new Error('幻灯片配置已更改，请重启任务后再切换');
+      }
+      nextSettings.slideshow.preparedPath = slides.preparedPath;
+    }
     validateStaticWatermarkFiles(nextSettings);
     this.ensureDecklinkAvailable(source);
     const nextPlan = resolveEncodingPlan(source, nextSettings);
@@ -2510,10 +2600,15 @@ class ProcessManager {
       throw new Error('当前共享转推中继不支持原子节目切换');
     }
     const previousProcess = session.pipelineProcess;
-    const transition = relayBuffer.beginInputSwitch({ timeoutMs: 12_000 });
+    const previousSource = session.source;
+    const transition = relayBuffer.beginInputSwitch({
+      timeoutMs: 12_000,
+      warmupMs: source.sceneId && nextPlan.videoEncoder !== 'copy' ? (source.type === 'capture' ? 180 : 360) : 0,
+    });
     let candidate = null;
     let committed = false;
     session.transitioning = true;
+    session.pendingProgramSource = source;
     this.clearFallbackRecovery(session);
     try {
       candidate = this.startSharedRelaySource(session, [session.liveDelayChannel], {
@@ -2528,15 +2623,20 @@ class ProcessManager {
           queueMicrotask(() => this.handleSourceProcessExit(session, process));
         },
         onSourceFailure: (process, message) => {
-          if (!committed) transition.abort(new Error(String(message || '候选节目输入不可用')));
-          else this.handleSourceFailureSignal(session, process, message);
+          if (committed) this.handleSourceFailureSignal(session, process, message);
+          else if (source.type === 'capture' && /no (?:input )?signal/i.test(message)) transition.setSignalLost(true);
+          else transition.abort(new Error(String(message || '候选节目输入不可用')));
+        },
+        onSourceRecovered: process => {
+          if (!committed) transition.setSignalLost(false);
+          else this.handleSourceRecoverySignal(session, process);
         },
       });
       await transition.ready;
       if (this.sessions.get(session.pipelineId) !== session || session.intentionalStop) {
         throw new Error('分发任务已停止，节目切换已取消');
       }
-      transition.commit();
+      await transition.commit({ useReadyPrefix: true });
       committed = true;
       session.settings = nextSettings;
       this.setSessionSource(session, source);
@@ -2555,10 +2655,11 @@ class ProcessManager {
         mediaIds: Array.isArray(program.mediaIds) ? program.mediaIds.map(String) : [],
         switchedAt: new Date().toISOString(),
       };
-      this.store.patch('pipelines', session.pipelineId, { status: 'running' });
       if (previousProcess && previousProcess !== candidate && typeof previousProcess.stop === 'function') {
         previousProcess.stop();
+        if (previousSource?.type === 'capture') await previousProcess.exitPromise;
       }
+      if (!session.intentionalStop) this.store.patch('pipelines', session.pipelineId, { status: 'running' });
       return this.programState(session.pipelineId);
     } catch (error) {
       if (!committed) {
@@ -2566,11 +2667,13 @@ class ProcessManager {
         try { await transition.ready; } catch {}
         if (candidate && candidate !== previousProcess && typeof candidate.stop === 'function') {
           try { candidate.stop(); } catch {}
+          if (source.type === 'capture') await candidate.exitPromise;
         }
       }
       throw error;
     } finally {
       session.transitioning = false;
+      session.pendingProgramSource = null;
     }
   }
 
@@ -2605,6 +2708,7 @@ class ProcessManager {
 
   restoreProgram(pipelineId) {
     const session = this.sessions.get(pipelineId);
+    if (session?.transitioning) throw Object.assign(new Error('分发任务正在切换画面，请稍后重试'), { statusCode: 409 });
     if (!session || !['running', 'fallback'].includes(session.status)) {
       const error = new Error('分发任务当前没有运行，无法恢复直播源');
       error.statusCode = 409;
@@ -2620,9 +2724,10 @@ class ProcessManager {
       settings: session.pipelineOriginalSettings,
       program: {
         kind: 'original',
-        label: '原直播源',
+        label: session.pipelineOriginalSource.sceneId ? session.pipelineOriginalSource.name.replace(/^画面场景：/, '') : '原直播源',
+        sceneId: session.pipelineOriginalSource.sceneId || '',
         sourceLabel: session.pipelineOriginalSource.name || session.name || '原直播源',
-        mediaIds: [],
+        mediaIds: session.pipelineOriginalSource.mediaIds || [],
       },
     });
   }

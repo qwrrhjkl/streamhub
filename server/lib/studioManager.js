@@ -1,5 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { resolveSceneSource } = require('./sceneSource');
+const { assertUniqueCaptureInput } = require('./captureInputs');
 const { createId, ensureDir } = require('./store');
 const {
   effectiveSceneSettings,
@@ -107,7 +109,14 @@ class StudioManager {
 
   updateScene(id, payload) {
     const existing = this.requireScene(id);
-    const normalized = normalizeScene(payload, this.store.getState(), existing);
+    const state = this.store.getState();
+    const normalized = normalizeScene(payload, state, existing);
+    const next = { ...state, scenes: state.scenes.map(scene => scene.id === id ? normalized : scene) };
+    for (const task of state.pipelines || []) {
+      if (task.input?.type === 'scene' && task.input.sceneId === id) {
+        assertUniqueCaptureInput(state.pipelines, task, task.id, next);
+      }
+    }
     return this.store.patch('scenes', id, {
       ...normalized,
       id,
@@ -118,6 +127,8 @@ class StudioManager {
 
   removeScene(id) {
     this.requireScene(id);
+    const task = this.store.list('pipelines').find(item => item.input?.type === 'scene' && item.input.sceneId === id);
+    if (task) throw studioError(`场景已被分发任务“${task.name}”引用，请先更换任务场景`, 409);
     this.store.remove('scenes', id);
     return { ok: true, id };
   }
@@ -142,17 +153,27 @@ class StudioManager {
     return filePath;
   }
 
-  createPlaylistManifest(scene, assets) {
-    const id = createId('playlist');
-    const manifestPath = path.join(this.playlistDir, `${id}.ffconcat`);
-    const lines = ['ffconcat version 1.0'];
-    for (const asset of assets) {
-      const filePath = this.managedMediaPath(asset);
-      const escaped = filePath.replace(/'/g, "'\\''");
-      lines.push(`file '${escaped}'`);
+  switcherState(pipelineId) {
+    const manager = this.processManager;
+    const session = manager.sessions.get(pipelineId);
+    if (!session || session.mode !== 'shared-relay' || !['running', 'fallback'].includes(session.status)) {
+      throw studioError('分发任务未运行或不支持场景切换', 409);
     }
-    fs.writeFileSync(manifestPath, `${lines.join('\n')}\n`, { flag: 'wx' });
-    return manifestPath;
+    const state = this.store.getState();
+    const unavailable = {};
+    for (const scene of state.scenes || []) {
+      try {
+        const source = resolveSceneSource(scene.id, state, this.rootDir, { describeOnly: true });
+        const owner = manager.signalOwner(source, pipelineId);
+        if (owner) unavailable[scene.id] = `占用 · ${owner.name || owner.pipelineId}`;
+        else if (source.type === 'capture' && manager.signalOwner(source)?.pipelineId === pipelineId) {
+          unavailable[scene.id] = '当前采集口正在播出';
+        }
+      } catch {
+        unavailable[scene.id] = '输入不可用';
+      }
+    }
+    return { program: manager.programState(pipelineId), unavailable };
   }
 
   sceneSnapshot(pipelineId, sceneId) {
@@ -160,28 +181,11 @@ class StudioManager {
     const pipeline = this.requirePipeline(pipelineId);
     const scene = this.requireScene(sceneId);
     const validated = normalizeScene(scene, state, scene);
-    let source;
-    let mediaIds = [];
-    if (validated.sourceType === 'playlist') {
-      mediaIds = validated.playlist.slice();
-      const assets = mediaIds.map(id => this.requireMedia(id));
-      source = {
-        id: `scene-source-${scene.id}`,
-        name: `画面场景：${scene.name}`,
-        type: 'playlist',
-        manifestPath: this.createPlaylistManifest(scene, assets),
-        mediaIds,
-        sharedRelay: true,
-      };
-    } else {
-      source = {
-        id: `scene-source-${scene.id}`,
-        name: `画面场景：${scene.name}`,
-        type: 'pull',
-        url: validated.stream.url,
-        sharedRelay: true,
-      };
-    }
+    const descriptor = resolveSceneSource(sceneId, state, this.rootDir, { describeOnly: true });
+    if (this.processManager?.assertProgramAvailable) this.processManager.assertProgramAvailable(descriptor, pipelineId);
+    else assertUniqueCaptureInput(state.pipelines, { input: { type: 'scene', sceneId } }, pipelineId, state);
+    const source = resolveSceneSource(sceneId, state, this.rootDir);
+    const mediaIds = source.mediaIds || [];
     return {
       kind: 'scene',
       sceneId: scene.id,

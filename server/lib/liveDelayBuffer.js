@@ -1,5 +1,6 @@
 const dgram = require('node:dgram');
 const net = require('node:net');
+const { MpegTsPlayout } = require('./mpegTsPlayout');
 const {
   MpegTsSwitchGate,
   MpegTsVideoBoundaryTracker,
@@ -8,7 +9,7 @@ const {
 const { MpegTsTimelineNormalizer } = require('./mpegTsTimeline');
 
 const DEFAULT_MAX_BUFFERED_BYTES = 2 * 1024 ** 3;
-const DEFAULT_MAX_TCP_OUTPUT_BACKLOG_BYTES = 1024 ** 2;
+const DEFAULT_MAX_TCP_OUTPUT_BACKLOG_BYTES = 4 * 1024 ** 2;
 const RELEASE_GRANULARITY_MS = 5;
 const SWITCH_COMMIT_TIMEOUT_MS = 5_000;
 const INPUT_RATE_SAMPLE_MS = 2_000;
@@ -57,6 +58,7 @@ class LiveDelayBuffer {
     inputTransport = 'udp',
     outputTransport = 'udp',
     packetizeMpegTs = false,
+    paceScenes = false,
     socketFactory = () => dgram.createSocket('udp4'),
     serverFactory = () => net.createServer(),
     scheduleTimer = setTimeout,
@@ -82,6 +84,7 @@ class LiveDelayBuffer {
     this.inputTransport = inputTransport === 'tcp-server' ? 'tcp-server' : 'udp';
     this.outputTransport = outputTransport === 'tcp-server' ? 'tcp-server' : 'udp';
     this.packetizeMpegTs = packetizeMpegTs === true;
+    this.paceScenes = paceScenes && this.packetizeMpegTs;
     this.socketFactory = socketFactory;
     this.serverFactory = serverFactory;
     this.scheduleTimer = scheduleTimer;
@@ -112,6 +115,8 @@ class LiveDelayBuffer {
     this.inputRateSampleBytes = 0;
     this.inputBytesPerMs = 0;
     this.inputPacer = null;
+    this.scenePlayout = null;
+    this.previewWriters = new Set();
     this.inputListening = false;
     this.outputSocket = null;
     this.udpMirrorPending = Buffer.alloc(0);
@@ -119,6 +124,7 @@ class LiveDelayBuffer {
     this.outputClients = new Map();
     this.listeningOutputPorts = new Set();
     this.blockedOutputPorts = new Set();
+    this.outputRecoveryGates = new WeakMap();
     this.pendingTcpWrites = new Map();
     this.droppedOutputBytes = new Map(this.outputPorts.map(port => [port, 0]));
     this.transientResetErrors = 0;
@@ -190,6 +196,15 @@ class LiveDelayBuffer {
     server.listen(this.inputPort, this.host);
   }
 
+  createScenePlayout(socket, videoPid, maxBytes = DEFAULT_SWITCH_BUFFER_BYTES, firstDue = null) {
+    return new MpegTsPlayout({
+      socket, videoPid, firstDue, now: this.now === Date.now ? () => performance.now() : this.now,
+      scheduleTimer: this.scheduleTimer, clearTimer: this.clearTimer,
+      maxBytes, fail: error => this.fail(error),
+      deliver: (aligned, scheduledAt) => this.deliverAlignedInput(aligned, 'active', scheduledAt),
+    });
+  }
+
   attachTcpInputClient(socket) {
     if (!socket || ['error', 'stopped'].includes(this.status)) {
       if (socket && typeof socket.destroy === 'function') socket.destroy();
@@ -206,6 +221,9 @@ class LiveDelayBuffer {
       } else if (typeof socket.destroy === 'function') socket.destroy();
       return;
     }
+    this.scenePlayout?.close();
+    this.scenePlayout = this.paceScenes ? this.createScenePlayout(socket) : null;
+    this.inputPacketPending = Buffer.alloc(0);
     this.inputClient = socket;
     if (typeof socket.setNoDelay === 'function') socket.setNoDelay(true);
     socket.on('data', chunk => {
@@ -243,7 +261,7 @@ class LiveDelayBuffer {
         this.enqueueInputData(Buffer.from(chunk));
         return;
       }
-      if (this.inputTransition !== transition || transition.socket !== socket) return;
+      if (this.inputTransition !== transition || transition.socket !== socket || transition.signalLost) return;
       try {
         const candidateData = Buffer.from(chunk);
         if (['commit-wait-candidate', 'commit-pending'].includes(transition.state)) {
@@ -281,7 +299,7 @@ class LiveDelayBuffer {
     });
   }
 
-  beginInputSwitch({ timeoutMs = 12_000, maxBufferedBytes = DEFAULT_SWITCH_BUFFER_BYTES } = {}) {
+  beginInputSwitch({ timeoutMs = 12_000, maxBufferedBytes = DEFAULT_SWITCH_BUFFER_BYTES, warmupMs = 0 } = {}) {
     if (this.inputTransport !== 'tcp-server' || !this.inputServer || ['error', 'stopped'].includes(this.status)) {
       throw new Error('节目切换需要正在运行的 TCP 中继输入');
     }
@@ -293,7 +311,8 @@ class LiveDelayBuffer {
       state: 'armed',
       socket: null,
       maxBufferedBytes: normalizedMaxBufferedBytes,
-      gate: this.switchGateFactory({ maxBufferedBytes: normalizedMaxBufferedBytes }),
+      warmupMs,
+      gate: this.switchGateFactory({ maxBufferedBytes: normalizedMaxBufferedBytes, warmupMs }),
       readySettled: false,
       ready: new Promise((resolve, reject) => {
         resolveReady = resolve;
@@ -313,12 +332,22 @@ class LiveDelayBuffer {
     this.inputTransition = transition;
     const timeout = Math.max(1, Number(timeoutMs) || 12_000);
     transition.timer = this.scheduleTimer(() => {
-      this.failInputSwitch(transition, new Error(`候选节目在 ${timeout} 毫秒内未到达可切换的音视频边界`));
+      this.failInputSwitch(transition, new Error(transition.signalLost ? '候选采集接口未检测到信号，保留原节目' : `候选节目在 ${timeout} 毫秒内未到达可切换的音视频边界`));
     }, timeout);
     if (transition.timer && typeof transition.timer.unref === 'function') transition.timer.unref();
 
     return {
       ready: transition.ready,
+      setSignalLost: lost => {
+        if (this.inputTransition !== transition || transition.signalLost === lost) return;
+        if (transition.readySettled) {
+          if (lost) this.failInputSwitch(transition, new Error('候选采集信号中断，保留原节目'));
+          return;
+        }
+        transition.signalLost = lost;
+        // Never publish frames repeated by DeckLink while it was locking on.
+        transition.gate = this.switchGateFactory({ maxBufferedBytes: transition.maxBufferedBytes, warmupMs });
+      },
       commit: options => this.commitInputSwitch(transition, options),
       abort: reason => this.abortInputSwitch(transition, reason),
     };
@@ -372,10 +401,11 @@ class LiveDelayBuffer {
     return true;
   }
 
-  commitInputSwitch(transition, { discardActive = false } = {}) {
+  commitInputSwitch(transition, { discardActive = false, useReadyPrefix = false } = {}) {
     if (!transition || this.inputTransition !== transition || transition.state !== 'ready' || !transition.socket) {
       throw new Error('候选节目尚未准备完成，无法提交切换');
     }
+    transition.useReadyPrefix = useReadyPrefix;
     if (!this.packetizeMpegTs || discardActive) {
       this.finishInputSwitch(transition);
       return Promise.resolve({ status: 'committed' });
@@ -385,11 +415,12 @@ class LiveDelayBuffer {
       return Promise.resolve({ status: 'committed' });
     }
     this.clearInputSwitchTimer(transition);
-    transition.gate = this.switchGateFactory({ maxBufferedBytes: transition.maxBufferedBytes });
+    // Manual takes consume the freshly warmed IDR instead of discarding the first GOP.
+    if (!useReadyPrefix) transition.gate = this.switchGateFactory({ maxBufferedBytes: transition.maxBufferedBytes });
     transition.commitCandidateStartedAt = Number(this.now());
     transition.commitCandidateReadyAt = 0;
     transition.commitCandidateBytes = 0;
-    transition.state = 'commit-wait-candidate';
+    transition.state = useReadyPrefix ? 'commit-pending' : 'commit-wait-candidate';
     transition.commitPromise = new Promise((resolve, reject) => {
       transition.resolveCommit = resolve;
       transition.rejectCommit = reject;
@@ -401,7 +432,7 @@ class LiveDelayBuffer {
     return transition.commitPromise;
   }
 
-  finishInputSwitch(transition) {
+  finishInputSwitch(transition, scheduledAt = null) {
     if (
       !transition
       || this.inputTransition !== transition
@@ -411,8 +442,14 @@ class LiveDelayBuffer {
     this.clearInputSwitchTimer(transition);
     const previous = this.inputClient;
     const candidate = transition.socket;
-    const paceCandidate = transition.state === 'commit-pending';
+    const paceCandidate = transition.state === 'commit-pending' && !transition.useReadyPrefix;
     const cleanPrefix = transition.gate.takeCleanBuffer();
+    this.scenePlayout?.close();
+    this.scenePlayout = null;
+    if (transition.useReadyPrefix && transition.warmupMs > 0 && this.packetizeMpegTs) {
+      // Replace the old picture in its scheduled slot, without moving the clock on every take.
+      this.scenePlayout = this.createScenePlayout(candidate, transition.gate.videoPid, transition.maxBufferedBytes, scheduledAt);
+    }
     this.inputTransition = null;
     transition.state = 'committed';
     transition.socket = null;
@@ -420,7 +457,7 @@ class LiveDelayBuffer {
     this.activeInputHasMedia = false;
     if (this.packetizeMpegTs) this.inputBoundaryTracker = new MpegTsVideoBoundaryTracker();
     if (paceCandidate && cleanPrefix.length) this.startInputPacing(transition, cleanPrefix.length);
-    if (cleanPrefix.length) this.enqueueInputData(cleanPrefix, 'candidate');
+    if (cleanPrefix.length) this.enqueueInputData(cleanPrefix, transition.useReadyPrefix ? 'manual' : 'candidate');
     this.inputClient = candidate;
     if (previous && previous !== candidate && typeof previous.destroy === 'function') {
       try { previous.destroy(); } catch {}
@@ -457,26 +494,35 @@ class LiveDelayBuffer {
     }
     let aligned = Buffer.from(combined.subarray(start, start + alignedBytes));
     this.inputPacketPending = Buffer.from(combined.subarray(start + alignedBytes));
+    if (this.scenePlayout) {
+      if (timelineMode === 'manual') aligned = this.timeline.prepareCandidate(aligned, { manual: true });
+      return this.scenePlayout.push(aligned);
+    }
+    return this.deliverAlignedInput(aligned, timelineMode);
+  }
+
+  deliverAlignedInput(aligned, timelineMode, scheduledAt = null) {
     const transition = timelineMode === 'active' ? this.inputTransition : null;
     if (transition && transition.state === 'commit-pending' && this.inputBoundaryTracker) {
       const boundary = this.inputBoundaryTracker.nextVideoPesStart(aligned);
       if (boundary >= 0) {
         const activePrefix = aligned.subarray(0, boundary);
         this.inputPacketPending = Buffer.alloc(0);
-        if (activePrefix.length) this.enqueueAlignedInput(activePrefix, timelineMode);
-        this.finishInputSwitch(transition);
+        if (activePrefix.length) this.enqueueAlignedInput(activePrefix, timelineMode, true);
+        this.finishInputSwitch(transition, scheduledAt);
         return true;
       }
+      return this.enqueueAlignedInput(aligned, timelineMode, true);
     }
     return this.enqueueAlignedInput(aligned, timelineMode);
   }
 
-  enqueueAlignedInput(aligned, timelineMode) {
+  enqueueAlignedInput(aligned, timelineMode, observed = false) {
     if (aligned.length) this.activeInputHasMedia = true;
-    if (this.inputBoundaryTracker) this.inputBoundaryTracker.observe(aligned);
+    if (this.inputBoundaryTracker && !observed) this.inputBoundaryTracker.observe(aligned);
     if (this.timeline) {
-      aligned = timelineMode === 'candidate'
-        ? this.timeline.normalizeCandidate(aligned)
+      aligned = timelineMode !== 'active'
+        ? this.timeline.normalizeCandidate(aligned, { manual: timelineMode === 'manual' })
         : this.timeline.normalizeActive(aligned);
     }
     if (this.inputPacer) return this.enqueuePacedInput(aligned);
@@ -568,7 +614,38 @@ class LiveDelayBuffer {
     return enqueued;
   }
 
+  subscribePreview(stream) {
+    if (!this.accepting) throw new Error('分发任务已停止');
+    const writer = { stream, gate: new MpegTsSwitchGate() };
+    this.previewWriters.add(writer);
+    const remove = () => this.previewWriters.delete(writer);
+    stream.once('error', remove);
+    stream.once('close', remove);
+    return remove;
+  }
+
+  writePreviews(data) {
+    for (const writer of this.previewWriters) {
+      const { stream } = writer;
+      try {
+        if (stream.destroyed || !stream.writable || stream.writableLength > 4 * 1024 * 1024) {
+          throw new Error('预览处理速度低于输入速度');
+        }
+        // Join at a complete IDR with PAT/PMT, decoder parameters and audio.
+        if (writer.gate) {
+          if (!writer.gate.push(data)) continue;
+          stream.write(writer.gate.takeCleanBuffer());
+          writer.gate = null;
+        } else stream.write(data);
+      } catch {
+        this.previewWriters.delete(writer);
+        stream.destroy();
+      }
+    }
+  }
+
   sendUdpMirrorData(data) {
+    if (this.previewWriters.size) this.writePreviews(data);
     if (!this.outputSocket || !this.udpOutputPorts.length) return;
     for (const packet of this.packetizeUdpMirrorData(data)) {
       for (const port of this.udpOutputPorts) this.sendPacket(packet, port);
@@ -681,7 +758,8 @@ class LiveDelayBuffer {
     this.queue.push(entry);
     this.residentEntries.add(entry);
     this.bufferedBytes += data.length;
-    this.scheduleRelease();
+    if (this.scenePlayout && !this.delayMs && !this.flushing && entry.releaseAt <= Number(this.now())) this.flushDue();
+    else this.scheduleRelease();
     return true;
   }
 
@@ -819,8 +897,25 @@ class LiveDelayBuffer {
     for (const port of this.outputPorts) {
       const socket = this.outputClients.get(port);
       if (socket && (this.delayMs > 0 || !this.blockedOutputPorts.has(port))) {
-        clients.push({ port, socket });
+        let data = entry.data;
+        const gate = this.outputRecoveryGates.get(socket);
+        if (gate) {
+          try {
+            if (!gate.push(data)) continue;
+            data = gate.takeCleanBuffer();
+            this.outputRecoveryGates.delete(socket);
+          } catch {
+            this.recordDroppedOutputBytes(port, gate.bufferedBytes);
+            this.outputRecoveryGates.set(socket, new MpegTsSwitchGate());
+            continue;
+          }
+        }
+        clients.push({ port, socket, data });
       } else if (this.delayMs === 0) {
+        if (socket && this.packetizeMpegTs && !this.outputRecoveryGates.has(socket)) {
+          // Resume only this slow destination at a complete, independently decodable picture.
+          this.outputRecoveryGates.set(socket, new MpegTsSwitchGate());
+        }
         this.recordDroppedOutputBytes(port, entry.data.length);
       }
     }
@@ -838,8 +933,8 @@ class LiveDelayBuffer {
       if (error) this.handleTcpOutputError(port, socket, error);
       if (remaining === 0) this.releaseEntry(entry);
     };
-    for (const { port, socket } of clients) {
-      this.writeTcpPacket(port, socket, entry.data, error => complete(port, socket, error), entry);
+    for (const { port, socket, data } of clients) {
+      this.writeTcpPacket(port, socket, data, error => complete(port, socket, error), entry);
     }
   }
 
@@ -955,9 +1050,11 @@ class LiveDelayBuffer {
     if (this.status === 'stopped') return Promise.resolve({ status: 'stopped' });
     if (this.status === 'error') return Promise.resolve({ status: 'error' });
     if (this.drainPromise) return this.drainPromise;
+    this.abortInputSwitch(this.inputTransition, new Error('直播任务正在停止'));
+    this.scenePlayout?.close({ drain: true });
+    this.scenePlayout = null;
     this.accepting = false;
     this.status = 'draining';
-    this.abortInputSwitch(this.inputTransition, new Error('直播任务正在停止'));
     this.closeSocket(this.inputSocket);
     this.inputSocket = null;
     this.closeTcpInput(true);
@@ -1014,12 +1111,21 @@ class LiveDelayBuffer {
     this.closeSocket(this.outputSocket);
     this.outputSocket = null;
     this.closeTcpOutputs(false);
+    this.closePreviews();
     this.status = 'stopped';
     if (this.resolveDrain) this.resolveDrain({ status: 'stopped' });
     this.resolveDrain = null;
   }
 
+  closePreviews() {
+    for (const { stream } of this.previewWriters) stream.end();
+    this.previewWriters.clear();
+  }
+
   stopImmediately(status) {
+    this.scenePlayout?.close();
+    this.scenePlayout = null;
+    this.closePreviews();
     this.accepting = false;
     this.status = status;
     this.abortInputSwitch(this.inputTransition, new Error('直播中继已停止'));

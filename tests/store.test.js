@@ -526,3 +526,28 @@ test('StreamHubStore rejects array monitor baselines while preserving monitor ex
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('StreamHubStore persists an explicit collection order and rejects incomplete orders', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'streamhub-card-order-'));
+  try {
+    const store = new StreamHubStore(dir);
+    store.create('destinations', { id: 'dest-a', name: 'A' }, 'dest');
+    store.create('destinations', { id: 'dest-b', name: 'B' }, 'dest');
+    store.create('destinations', { id: 'dest-c', name: 'C' }, 'dest');
+
+    assert.deepEqual(
+      store.reorder('destinations', ['dest-c', 'dest-a', 'dest-b']).map(item => item.id),
+      ['dest-c', 'dest-a', 'dest-b'],
+    );
+    assert.deepEqual(
+      new StreamHubStore(dir).list('destinations').map(item => item.id),
+      ['dest-c', 'dest-a', 'dest-b'],
+    );
+    assert.throws(
+      () => store.reorder('destinations', ['dest-a', 'dest-b']),
+      error => error.statusCode === 400 && /完整包含/.test(error.message),
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
