@@ -676,6 +676,7 @@ const inputPreviewAudioMeterState = {
 };
 let overlayLayoutState = {
   kind: '',
+  scene: null,
   selectedIndex: 0,
   editing: false,
   draftLayout: null,
@@ -683,7 +684,6 @@ let overlayLayoutState = {
   previewPollTimer: null,
   slideshowTimer: null,
   slideshowIndex: 0,
-  closing: false,
   requestToken: 0,
   pointer: null,
   imageDimensions: new Map(),
@@ -2124,10 +2124,12 @@ function normalizeEditorLayout(layout, dimensions = {}, fallbackMode = 'legacy')
       legacy: false,
     };
   }
-  if (fallbackMode === 'legacy') {
-    return { x: 0, y: 0, width: 1920, height: 1080, legacy: true };
-  }
-  return { x: 0, y: 0, width: 1920, height: 1920 / aspectRatio, legacy: false };
+  return {
+    x: 0, y: 0,
+    width: hasAspect ? sourceWidth : 1920,
+    height: hasAspect ? sourceHeight : 1080,
+    legacy: fallbackMode === 'legacy',
+  };
 }
 
 function layoutToCss(layout = {}, canvasRect = {}) {
@@ -3034,15 +3036,17 @@ function renderScenePlaylist() {
 
 function renderSceneWatermarks() {
   const watermarks = sceneDraft.watermarks || [];
+  $('#previewSceneWatermarkBtn').disabled = !watermarks.length || studioActionPending;
   $('#sceneWatermarkList').innerHTML = watermarks.map((item, index) => `<div class="overlay-item">
     <img class="overlay-thumb" src="${escapeHtml(item.url || '')}" alt="">
-    <div><strong>${escapeHtml(item.name || item.id || '未命名水印')}</strong><small>图层 ${index + 1}</small></div>
+    <div><strong>${escapeHtml(item.name || item.id || '未命名水印')}</strong><small>图层 ${index + 1}${item.layout ? ' · 已调节' : ''}</small></div>
     <div class="overlay-item-actions">
       <button class="icon-button" type="button" data-action="move-scene-watermark" data-index="${index}" data-direction="-1" title="上移" aria-label="上移水印 ${index + 1}" ${index === 0 ? 'disabled' : ''}><i data-lucide="chevron-up" aria-hidden="true"></i></button>
       <button class="icon-button" type="button" data-action="move-scene-watermark" data-index="${index}" data-direction="1" title="下移" aria-label="下移水印 ${index + 1}" ${index === watermarks.length - 1 ? 'disabled' : ''}><i data-lucide="chevron-down" aria-hidden="true"></i></button>
       <button class="danger icon-button" type="button" data-action="remove-scene-watermark" data-index="${index}" title="移除" aria-label="移除水印 ${index + 1}"><i data-lucide="trash-2" aria-hidden="true"></i></button>
     </div>
   </div>`).join('');
+  $('#sceneWatermarkStatus').classList.remove('error');
   $('#sceneWatermarkStatus').textContent = watermarks.length
     ? `已添加 ${watermarks.length} 张，越靠后的水印层级越高。`
     : '当前场景不叠加独立水印。';
@@ -3476,6 +3480,7 @@ async function deleteMediaAsset(id) {
 }
 
 async function uploadSceneWatermarks() {
+  const draft = sceneDraft;
   const files = Array.from($('#sceneWatermarkFile').files || []);
   if (!files.length) return uiAlert('请先选择水印图片');
   if (sceneDraft.watermarks.length + files.length > MAX_OVERLAY_IMAGES) return uiAlert(`场景最多添加 ${MAX_OVERLAY_IMAGES} 张水印`);
@@ -3483,17 +3488,22 @@ async function uploadSceneWatermarks() {
   if (files.some(file => file.size > 10 * 1024 * 1024)) return uiAlert('每张水印不能超过 10 MiB');
   $('#uploadSceneWatermarkBtn').disabled = true;
   try {
+    const images = [];
     for (const file of files) {
       const data = await readFileAsDataUrl(file);
+      if (draft !== sceneDraft) return;
       const uploaded = await api('/api/watermarks', {
         method: 'POST', body: JSON.stringify({ name: file.name, mimeType: file.type, data }),
       });
-      sceneDraft.watermarks.push({ ...uploaded });
+      if (draft !== sceneDraft) return;
+      images.push(uploaded);
     }
+    draft.watermarks.push(...images);
     $('#sceneWatermarkFile').value = '';
     renderSceneWatermarks();
     showToast('场景水印已添加');
   } catch (error) {
+    if (draft !== sceneDraft) return;
     $('#sceneWatermarkStatus').textContent = error.message;
     $('#sceneWatermarkStatus').classList.add('error');
   } finally {
@@ -3644,9 +3654,22 @@ async function refreshSwitcherState(s, preferred = '') {
 }
 
 function renderSwitcherPreviewOverlays(scene) {
-  $('#switcherPreviewOverlays').innerHTML = (scene && scene.watermarks || []).map(item => (
-    `<img src="${escapeHtml(item.url || '')}" alt="">`
-  )).join('');
+  const images = (scene?.watermarks || []).map(item => {
+    const image = document.createElement('img');
+    image.alt = '';
+    const position = () => {
+      const layout = normalizeEditorLayout(item.layout, { width: image.naturalWidth, height: image.naturalHeight });
+      image.style.left = `${layout.x / 1920 * 100}%`;
+      image.style.top = `${layout.y / 1080 * 100}%`;
+      image.style.width = `${layout.width / 1920 * 100}%`;
+      image.style.height = 'auto';
+    };
+    image.onload = position;
+    image.src = item.url || '';
+    if (item.layout) position();
+    return image;
+  });
+  $('#switcherPreviewOverlays').replaceChildren(...images);
 }
 
 function resetSwitcherPreviewElements() {
@@ -6395,8 +6418,8 @@ async function playInputPreviewWithAudio() {
   }
 }
 
-function overlayLayoutItems(kind = overlayLayoutState.kind) {
-  return kind === 'watermark' ? pipelineWatermarks : pipelineSlideshow.images;
+function overlayLayoutItems() {
+  return overlayLayoutState.scene ? overlayLayoutState.scene.watermarks : overlayItems(overlayLayoutState.kind);
 }
 
 function overlayLayoutAssetKey(item = {}, index = 0) {
@@ -6405,7 +6428,7 @@ function overlayLayoutAssetKey(item = {}, index = 0) {
 
 function overlayLayoutDimensions(item, index) {
   if (overlayLayoutState.kind === 'slideshow') return { width: 1920, height: 1080 };
-  return overlayLayoutState.imageDimensions.get(overlayLayoutAssetKey(item, index)) || { width: 16, height: 9 };
+  return overlayLayoutState.imageDimensions.get(overlayLayoutAssetKey(item, index)) || { width: 1920, height: 1080 };
 }
 
 function overlayLayoutSavedValue(item) {
@@ -6433,7 +6456,8 @@ function setOverlayLayoutStatus(message) {
 
 function refreshOverlayLayoutGeometry() {
   const canvas = $('#overlayLayoutCanvas');
-  const rect = canvas.getBoundingClientRect();
+  // The dialog scales during its opening animation. Use its untransformed size.
+  const rect = { width: canvas.clientWidth, height: canvas.clientHeight };
   const items = overlayLayoutItems();
   $('#overlayLayoutLayers').querySelectorAll('.overlay-layout-layer').forEach(layer => {
     const index = Number(layer.dataset.index);
@@ -6446,6 +6470,12 @@ function refreshOverlayLayoutGeometry() {
       ? overlayLayoutState.draftLayout
       : normalizeEditorLayout(saved, dimensions, saved ? 'editable' : 'legacy');
     Object.assign(layer.style, layoutToCss(layout, rect));
+    const handle = layer.querySelector('.overlay-layout-resize-handle');
+    if (handle) {
+      // Keep the resize handle accessible for tall logos and cropped layers.
+      handle.style.right = `${Math.max(0, layout.x + layout.width - 1920) * rect.width / 1920}px`;
+      handle.style.bottom = `${Math.max(0, layout.y + layout.height - 1080) * rect.height / 1080}px`;
+    }
     layer.classList.toggle('legacy', layout.legacy === true);
   });
   const layout = activeOverlayEditorLayout();
@@ -6498,6 +6528,7 @@ function renderOverlayLayoutLayers() {
     const index = Number(layer.dataset.index);
     const item = overlayLayoutState.kind === 'slideshow' ? displayed[0] : items[index];
     image.addEventListener('load', () => {
+      if (!layer.isConnected) return;
       if (overlayLayoutState.kind === 'watermark' && item && image.naturalWidth && image.naturalHeight) {
         overlayLayoutState.imageDimensions.set(
           overlayLayoutAssetKey(item, index),
@@ -6521,7 +6552,7 @@ function renderOverlayLayoutLayers() {
 }
 
 function renderOverlayLayoutEditor() {
-  const kindLabel = overlayLayoutState.kind === 'watermark' ? '画面水印' : '幻灯片';
+  const kindLabel = overlayLayoutState.scene ? '场景水印' : overlayLayoutState.kind === 'watermark' ? '画面水印' : '幻灯片';
   $('#overlayLayoutTitle').textContent = `${kindLabel}布局预览`;
   $('#overlayLayoutAdjustBtn').textContent = overlayLayoutState.editing ? '保存' : '调节';
   $('#overlayLayoutAdjustBtn').disabled = !activeOverlayLayoutItem();
@@ -6586,26 +6617,58 @@ function detachOverlayLayoutPreview() {
   const image = $('#overlayLayoutBackground');
   image.removeAttribute('src');
   image.hidden = true;
+  const video = $('#overlayLayoutVideo');
+  if (video.hasAttribute('src')) {
+    video.onended = video.onplaying = video.onerror = null;
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    video.hidden = true;
+  }
   return id;
 }
 
 async function releaseOverlayLayoutPreview() {
-  if (overlayLayoutState.closing) return;
-  overlayLayoutState.closing = true;
   const id = detachOverlayLayoutPreview();
-  try {
-    if (id) await api(`/api/previews/${encodeURIComponent(id)}/stop`, { method: 'POST', body: '{}' });
-  } catch {
-  } finally {
-    overlayLayoutState.closing = false;
-  }
+  await stopStudioPreviewSession(id);
 }
 
-async function openOverlayLayoutEditor(kind) {
-  const items = overlayLayoutItems(kind);
+function playOverlayScenePlaylist(scene, requestToken) {
+  const video = $('#overlayLayoutVideo');
+  const current = () => requestToken === overlayLayoutState.requestToken && $('#overlayLayoutDialog').open;
+  const unavailable = () => {
+    if (!current()) return;
+    video.hidden = true;
+    $('#overlayLayoutEmpty').hidden = false;
+    setOverlayLayoutStatus('视频暂时无法播放，仍可调节画面布局');
+  };
+  const play = index => {
+    if (!current()) return;
+    const asset = findMediaAsset(scene.playlist[index]);
+    if (!asset?.url) return unavailable();
+    video.onplaying = () => {
+      if (!current()) return;
+      video.hidden = false;
+      $('#overlayLayoutEmpty').hidden = true;
+      setOverlayLayoutStatus(`${asset.name} · ${index + 1}/${scene.playlist.length}`);
+    };
+    video.onended = () => {
+      if (index + 1 < scene.playlist.length) play(index + 1);
+      else if (scene.loop !== false) play(0);
+    };
+    video.onerror = unavailable;
+    video.src = asset.url;
+    video.play().catch(unavailable);
+  };
+  play(0);
+}
+
+async function openOverlayLayoutEditor(kind, scene = null) {
+  const items = scene ? scene.watermarks : overlayItems(kind);
   if (!items.length) return uiAlert(kind === 'watermark' ? '请先添加水印图片' : '请先添加幻灯片图片');
   const dialog = $('#overlayLayoutDialog');
   overlayLayoutState.kind = kind;
+  overlayLayoutState.scene = scene;
   overlayLayoutState.selectedIndex = 0;
   overlayLayoutState.editing = false;
   overlayLayoutState.draftLayout = null;
@@ -6617,19 +6680,22 @@ async function openOverlayLayoutEditor(kind) {
   $('#overlayLayoutBackground').hidden = true;
   $('#overlayLayoutEmpty').hidden = false;
   setOverlayLayoutStatus('正在连接当前输入源…');
-  renderOverlayLayoutEditor();
   if (!dialog.open) dialog.showModal();
+  renderOverlayLayoutEditor();
 
-  const form = $('#pipelineForm');
-  const validationError = validatePipelineInput(new FormData(form), state, editingPipelineId);
+  const form = scene ? null : $('#pipelineForm');
+  const draft = scene ? scenePayloadFromEditor() : null;
+  const validationError = draft ? sceneInputError(draft, { preview: true })
+    : validatePipelineInput(new FormData(form), state, editingPipelineId);
   if (validationError) {
     setOverlayLayoutStatus(`${validationError}；仍可调节画面布局`);
     return;
   }
+  if (draft?.sourceType === 'playlist') return playOverlayScenePlaylist(draft, requestToken);
   try {
     const preview = await api('/api/previews', {
       method: 'POST',
-      body: JSON.stringify(buildPreviewRequest(form)),
+      body: JSON.stringify(draft ? { input: sceneInput(draft) } : buildPreviewRequest(form)),
     });
     if (requestToken !== overlayLayoutState.requestToken || !dialog.open) {
       await api(`/api/previews/${encodeURIComponent(preview.id)}/stop`, { method: 'POST', body: '{}' }).catch(() => {});
@@ -6661,21 +6727,28 @@ function toggleOverlayLayoutAdjustment() {
     $('#overlayLayoutCanvas').focus();
     return;
   }
+  const scene = overlayLayoutState.scene;
+  if (scene && scene !== sceneDraft) return $('#overlayLayoutDialog').close();
   const committed = commitOverlayDraft(
     overlayLayoutState.kind,
     overlayLayoutState.selectedIndex,
     overlayLayoutState.draftLayout,
-    pipelineWatermarks,
-    pipelineSlideshow,
+    scene ? scene.watermarks : pipelineWatermarks,
+    scene ? {} : pipelineSlideshow,
   );
-  pipelineWatermarks = committed.watermarks;
-  pipelineSlideshow = committed.slideshow;
+  if (scene) {
+    scene.watermarks = committed.watermarks;
+    renderSceneWatermarks();
+  } else {
+    pipelineWatermarks = committed.watermarks;
+    pipelineSlideshow = committed.slideshow;
+    renderPipelineOverlays();
+  }
   overlayLayoutState.editing = false;
   overlayLayoutState.draftLayout = null;
   overlayLayoutState.pointer = null;
-  renderPipelineOverlays();
   renderOverlayLayoutEditor();
-  showToast('画面布局已保存到当前任务草稿');
+  showToast(scene ? '水印布局已保存到当前场景草稿' : '画面布局已保存到当前任务草稿');
 }
 
 function bindOverlayLayoutPointerEvents() {
@@ -6713,7 +6786,7 @@ function bindOverlayLayoutPointerEvents() {
       const width = Math.max(1, pointer.layout.width + deltaX);
       overlayLayoutState.draftLayout = { ...pointer.layout, width, height: width / aspectRatio };
     }
-    renderOverlayLayoutLayers();
+    refreshOverlayLayoutGeometry();
   });
   const finish = event => {
     if (!overlayLayoutState.pointer || overlayLayoutState.pointer.id !== event.pointerId) return;
@@ -6741,7 +6814,7 @@ function handleOverlayLayoutKeydown(event) {
     y: overlayLayoutState.draftLayout.y + direction[1] * step,
   };
   event.preventDefault();
-  renderOverlayLayoutLayers();
+  refreshOverlayLayoutGeometry();
 }
 
 function clearInputPreviewPoll() {
@@ -7949,18 +8022,38 @@ function taskLogs(logs = []) {
 }
 
 function reportRunForLog(entry, runs = []) {
-  const logTime = Date.parse(entry && entry.timestamp);
+  if (!entry || entry.active) return null;
+  const logTime = Date.parse(entry.timestamp);
   if (!Number.isFinite(logTime)) return null;
-  const toleranceMs = 120_000;
   return runs.filter(run => {
-    if (!run || run.pipelineId !== entry.pipelineId) return false;
+    if (!run?.id || run.pipelineId !== entry.pipelineId) return false;
     if (entry.kind === 'destination'
       && !(run.destinations || []).some(destination => destination.id === entry.destinationId)) return false;
     const startedAt = Date.parse(run.startedAt);
     const endedAt = Date.parse(run.endedAt);
-    if (!Number.isFinite(startedAt) || logTime < startedAt - toleranceMs) return false;
-    return !Number.isFinite(endedAt) || logTime <= endedAt + toleranceMs;
+    // Log filenames truncate milliseconds. Never extend a run past its actual stop.
+    return endedAt >= startedAt && logTime >= Math.floor(startedAt / 1000) * 1000 && logTime <= endedAt;
   }).sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))[0] || null;
+}
+
+async function resolveLogReport(entry) {
+  if (!entry.active && entry.reportRun) return entry;
+  // A stop can rename the selected file while the log page stays open.
+  const { logs = [] } = await api('/api/logs');
+  const archivedPrefix = entry.file.replace(/\.log$/, '~');
+  const current = logs.find(log => log.file === entry.file)
+    || logs.find(log => log.file.startsWith(archivedPrefix));
+  if (!current) throw new Error('日志已变更，请刷新列表后重新选择');
+  if (current.active) return { ...current, reportRun: null };
+  const { runs = [] } = await api('/api/reports/runs');
+  const reportRun = reportRunForLog(current, runs);
+  if (reportRun) return { ...current, reportRun };
+  // Earlier segments of a running task are inactive after log rotation.
+  const pipeline = state?.pipelines?.find(item => item.id === current.pipelineId);
+  const startedAt = Date.parse(pipeline?.lastStartedAt);
+  if (Date.parse(current.timestamp) >= Math.floor(startedAt / 1000) * 1000
+    && logs.some(log => log.pipelineId === current.pipelineId && log.active)) return current;
+  throw new Error('未找到这次推流的报告，请刷新日志列表后重试');
 }
 
 function selectedLogEntry() {
@@ -8027,11 +8120,12 @@ function reportFilenameForEntry(entry = {}) {
 }
 
 async function downloadSelectedLogReport() {
-  const entry = selectedLogEntry();
-  if (!entry || !entry.pipelineId) return;
+  const selected = selectedLogEntry();
+  if (!selected?.pipelineId) return;
   const button = $('#downloadLogReportBtn');
   button.disabled = true;
   try {
+    const entry = await resolveLogReport(selected);
     const reportUrl = entry.reportRun
       ? new URL(`/api/reports/runs/${encodeURIComponent(entry.reportRun.id)}`, window.location.origin)
       : new URL(`/api/reports/pipelines/${encodeURIComponent(entry.pipelineId)}`, window.location.origin);
@@ -8171,6 +8265,7 @@ $('#uploadMediaBtn').addEventListener('click', uploadMediaFiles);
 $('#cancelMediaUploadBtn').addEventListener('click', cancelMediaUpload);
 $('#mediaUploadInput').addEventListener('change', renderMediaUploadSelection);
 $('#uploadSceneWatermarkBtn').addEventListener('click', uploadSceneWatermarks);
+$('#previewSceneWatermarkBtn').addEventListener('click', () => openOverlayLayoutEditor('watermark', sceneDraft));
 $('#recordingForm').addEventListener('submit', event => {
   event.preventDefault();
   startStudioRecording(event.currentTarget);
@@ -8330,6 +8425,7 @@ $('#overlayLayoutBackground').addEventListener('error', () => {
 $('#overlayLayoutDialog').addEventListener('close', () => {
   releaseOverlayLayoutPreview();
   overlayLayoutState.kind = '';
+  overlayLayoutState.scene = null;
   overlayLayoutState.editing = false;
   overlayLayoutState.draftLayout = null;
   overlayLayoutState.pointer = null;

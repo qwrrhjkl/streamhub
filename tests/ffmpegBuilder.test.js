@@ -792,6 +792,23 @@ test('buildSharedRelayArgs applies a full-frame watermark and ignores saved corn
   assert.equal(args[args.indexOf('-c:v') + 1], 'libx264');
 });
 
+test('positioned scene watermarks scale with the video width and keep the image aspect', () => {
+  const { normalizeScene, effectiveSceneSettings } = require('../server/lib/studioModel');
+  const scene = normalizeScene({
+    name: 'Preview', sourceType: 'stream', stream: { url: 'rtmp://example.test/live/input' },
+    watermarks: [{ path: '/tmp/scene.png', layout: { x: 480, y: 108, width: 960 } }],
+  });
+  const settings = effectiveSceneSettings({
+    live: { videoEncoder: 'libx264' }, watermarks: [{ path: '/tmp/unchanged.png' }],
+  }, scene);
+  const args = buildSharedRelayArgs({ type: 'pull', url: scene.stream.url, sceneId: 'scene' },
+    createRelayChannels('pipe-a', [{ id: 'dest-1' }]), settings);
+  const filter = args[args.indexOf('-filter_complex') + 1];
+  assert.ok(filter.includes("scale2ref=w='max(1,round(iw*0.5))':h='max(1,round(ow/main_a))'"));
+  assert.ok(filter.includes('overlay=main_w*0.25:main_h*0.1'));
+  assert.ok(filter.includes('scale2ref=w=main_w:h=main_h[layer1]'));
+});
+
 test('buildSharedRelayArgs composes ordered watermarks before a prepared slideshow', () => {
   const channels = createRelayChannels('pipe-a', [{ id: 'dest-1' }]);
   const args = buildSharedRelayArgs({ type: 'pull', url: 'rtmp://origin.example.com/live/pgm' }, channels, {

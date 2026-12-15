@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StreamHub 中文直播控制台</title>
   <link rel="icon" type="image/png" href="/assets/streamhub-logo.png">
-  <link rel="stylesheet" href="/styles.css?v=20261214-monitor-v17">
+  <link rel="stylesheet" href="/styles.css?v=20261215-scene-report">
 </head>
 <body>
   <main class="auth-loading-view" id="authLoadingView" role="status" aria-live="polite">
@@ -501,6 +501,10 @@
 
               <fieldset class="scene-watermark-fieldset">
                 <legend>场景水印</legend>
+                <div class="overlay-section-head">
+                  <p class="form-help">按列表顺序叠加，最多 20 张。</p>
+                  <button id="previewSceneWatermarkBtn" type="button" disabled><i data-lucide="monitor-play" aria-hidden="true"></i>预览</button>
+                </div>
                 <div class="watermark-controls">
                   <label>本地图片<input id="sceneWatermarkFile" type="file" multiple accept="image/png,image/jpeg,image/webp"></label>
                   <button id="uploadSceneWatermarkBtn" type="button">添加水印</button>
@@ -909,6 +913,7 @@
         <div class="overlay-layout-stage">
           <div class="overlay-layout-canvas" id="overlayLayoutCanvas" tabindex="0" aria-label="1920 x 1080 画面布局">
             <img class="overlay-layout-background" id="overlayLayoutBackground" alt="当前输入源预览" hidden>
+            <video class="overlay-layout-background" id="overlayLayoutVideo" muted playsinline hidden></video>
             <div class="overlay-layout-layers" id="overlayLayoutLayers"></div>
             <p class="overlay-layout-empty" id="overlayLayoutEmpty">当前输入源预览暂不可用</p>
           </div>
@@ -1061,6 +1066,6 @@
   </div>
   <script src="/assets/lucide.min.js?v=20260815-ui-system"></script>
   <script src="/livePreview.js?v=20261214-monitor-v17"></script>
-  <script src="/app.js?v=20261214-monitor-v17"></script>
+  <script src="/app.js?v=20261215-scene-report"></script>
 </body>
 </html>

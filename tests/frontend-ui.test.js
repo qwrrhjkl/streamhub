@@ -2130,6 +2130,98 @@ test('log selection downloads its per-run PDF and preserves raw-log deletion', (
   assert.doesNotMatch(html, /id="reportSelect"|id="downloadLogBtn"/);
 });
 
+test('active relay and target logs never use the previous stopped PDF after a quick restart', () => {
+  const match = appFunction('reportRunForLog');
+  for (const [id, startedAt, endedAt, nextStart] of [
+    ['pgm', '2026-12-14T12:20:50.817Z', '2026-12-14T13:29:08.543Z', '2026-12-14T13:30:55.352Z'],
+    ['replay', '2026-12-14T12:20:48.187Z', '2026-12-14T13:29:08.531Z', '2026-12-14T13:30:53.966Z'],
+  ]) {
+    const previous = { id: 'old', pipelineId: id, startedAt, endedAt, destinations: [{ id: 'out' }] };
+    const next = { ...previous, id: 'new', startedAt: nextStart, endedAt: '2026-12-15T04:00:01Z' };
+    for (const kind of ['relay', 'destination']) {
+      const log = { pipelineId: id, kind, destinationId: kind === 'relay' ? '' : 'out',
+        timestamp: nextStart.slice(0, 19) + 'Z', active: true };
+      assert.equal(match(log, [previous]), null);
+      assert.equal(match(log, [previous, next]), null);
+      const closed = { ...log, active: false };
+      assert.equal(match(closed, [previous]), null);
+      assert.equal(match(closed, [previous, next]), next);
+      assert.equal(match({ ...closed, timestamp: startedAt.slice(0, 19) + 'Z' }, [next, previous]), previous);
+      assert.equal(match({ ...closed, timestamp: '2026-12-15T03:29:48Z' }, [next]), next);
+      if (kind === 'destination') assert.equal(match({ ...closed, destinationId: 'other' }, [next]), null);
+    }
+  }
+});
+
+test('same-second restarts and a renamed selected log keep their own report', async () => {
+  const run = { id: 'closed', pipelineId: 'p', startedAt: '2026-12-14T13:29:06.999Z', endedAt: '2026-12-14T13:29:08.543Z' };
+  const old = { pipelineId: 'p', file: 'p-relay-20261214T132906Z.log', kind: 'relay', active: true, timestamp: '2026-12-14T13:29:06Z' };
+  const archived = { ...old, active: false, file: 'p-relay-20261214T132906Z~20261214T132908Z.log' };
+  const live = { ...old, file: 'p-relay-20261214T132908Z.log', timestamp: '2026-12-14T13:29:08Z' };
+  const logs = [archived, live];
+  const ctx = appFunctions(['reportRunForLog', 'resolveLogReport'], {
+    state: { pipelines: [{ id: 'p', lastStartedAt: '2026-12-14T13:29:08.720Z' }] },
+    api: async path => path === '/api/logs' ? { logs } : { runs: [run] },
+  });
+  assert.equal((await ctx.resolveLogReport({ ...live, reportRun: run })).reportRun, null);
+  const resolved = await ctx.resolveLogReport(old);
+  assert.equal(resolved.file, archived.file);
+  assert.equal(resolved.reportRun.id, run.id);
+  const next = { ...run, id: 'next', startedAt: '2026-12-14T13:29:08.720Z', endedAt: '2026-12-14T13:29:15Z' };
+  assert.equal(ctx.reportRunForLog({ ...live, active: false }, [run, next]).id, 'next');
+  const segment = { ...live, active: false, timestamp: '2026-12-14T13:29:10Z', file: 'p-relay-20261214T132910Z.log' };
+  logs.push(segment);
+  assert.equal((await ctx.resolveLogReport(segment)).reportRun, undefined);
+  await assert.rejects(ctx.resolveLogReport({ ...old, file: 'missing.log' }), /重新选择/);
+});
+
+test('scene watermark editing and task overlays share controls but keep separate drafts', () => {
+  assert.match(formMarkup('sceneForm'), /id="previewSceneWatermarkBtn"[^>]+disabled/);
+  const scene = { watermarks: [{ id: 'one' }, { id: 'two' }] };
+  const pipelineWatermarks = [{ id: 'logo' }];
+  const pipelineSlideshow = { images: [{ id: 'slide' }], layout: { x: 2, y: 3, width: 240 } };
+  const editor = { scene, kind: 'watermark', selectedIndex: 1, editing: true,
+    draftLayout: { x: 100.1254, y: 50, width: 320, height: 90 } };
+  let renders = 0;
+  const ctx = appFunctions(['overlayItems', 'overlayLayoutItems', 'activeOverlayLayoutItem', 'serializeOverlayLayout',
+    'commitOverlayDraft', 'toggleOverlayLayoutAdjustment', 'handleOverlayLayoutKeydown'], {
+    sceneDraft: scene, overlayLayoutState: editor, pipelineWatermarks, pipelineSlideshow,
+    renderSceneWatermarks() { renders++; }, renderOverlayLayoutEditor() {}, renderPipelineOverlays() {}, showToast() {},
+    refreshOverlayLayoutGeometry() {},
+  });
+  ctx.handleOverlayLayoutKeydown({ key: 'ArrowDown', shiftKey: true, preventDefault() {} });
+  ctx.toggleOverlayLayoutAdjustment();
+  assert.equal(renders, 1);
+  assert.equal(scene.watermarks[0].layout, undefined);
+  assert.deepEqual({ ...scene.watermarks[1].layout }, { x: 100.125, y: 60, width: 320 });
+  assert.equal(ctx.pipelineWatermarks, pipelineWatermarks);
+  assert.equal(ctx.pipelineSlideshow, pipelineSlideshow);
+  Object.assign(editor, { scene: null, selectedIndex: 0, editing: true, draftLayout: { x: 0, y: 0, width: 55 } });
+  ctx.toggleOverlayLayoutAdjustment();
+  assert.equal(ctx.pipelineWatermarks[0].layout.width, 55);
+  Object.assign(editor, { kind: 'slideshow', editing: true, draftLayout: { x: 0, y: 50, width: 640 } });
+  ctx.toggleOverlayLayoutAdjustment();
+  assert.equal(ctx.pipelineSlideshow.layout.width, 640);
+  assert.equal(scene.watermarks[1].layout.width, 320);
+});
+
+test('switcher preview preserves scene layer coordinates and intrinsic size for untouched logos', () => {
+  let layers;
+  const ctx = appFunctions(['renderSwitcherPreviewOverlays', 'normalizeEditorLayout'], {
+    document: { createElement: () => ({ style: {} }) },
+    $: () => ({ replaceChildren(...items) { layers = items; } }),
+  });
+  ctx.renderSwitcherPreviewOverlays({ watermarks: [
+    { url: 'a.png' }, { url: 'b.png', layout: { x: 480, y: 108, width: 960 } },
+  ] });
+  Object.assign(layers[0], { naturalWidth: 384, naturalHeight: 96 });
+  layers[0].onload();
+  assert.deepEqual(layers[0].style, { left: '0%', top: '0%', width: '20%', height: 'auto' });
+  assert.deepEqual(layers[1].style, { left: '25%', top: '10%', width: '50%', height: 'auto' });
+  ctx.renderSwitcherPreviewOverlays(null);
+  assert.equal(layers.length, 0);
+});
+
 test('overview keeps ten minutes of one-second samples and merges overlapping history', () => {
   const { mergeDashboardNetworkHistory } = appFunctions(['mergeDashboardNetworkHistory'], { DASHBOARD_NETWORK_WINDOW_MS: 600000 });
   const points = Array.from({ length: 710 }, (_, i) => ({ time: i * 1000, receive: i, send: i }));

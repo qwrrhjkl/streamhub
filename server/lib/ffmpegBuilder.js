@@ -474,8 +474,12 @@ function visualOverlayPlan(settings, source, { resetInputTimeline = false, switc
     else inputArgs.push('-loop', '1', '-framerate', '1', '-i', String(layer.path));
     const inputIndex = firstVisualInputIndex + index;
     const layout = normalizeOverlayLayout(layer.layout);
-    const scaleWidth = layout ? `main_w*${formatFilterNumber(layout.width / 1920)}` : 'main_w';
-    const scaleHeight = layout ? '-1' : 'main_h';
+    // In scale2ref, iw is the reference video width and main_a is the image aspect.
+    // The overlay filter below uses main_w/main_h for the reference video instead.
+    const positionedLogo = layer.kind === 'static' && layout;
+    const scaleWidth = positionedLogo ? `'max(1,round(iw*${formatFilterNumber(layout.width / 1920)}))'`
+      : layout ? `main_w*${formatFilterNumber(layout.width / 1920)}` : 'main_w';
+    const scaleHeight = positionedLogo ? "'max(1,round(ow/main_a))'" : layout ? '-1' : 'main_h';
     const overlayX = layout ? `main_w*${formatFilterNumber(layout.x / 1920)}` : '0';
     const overlayY = layout ? `main_h*${formatFilterNumber(layout.y / 1080)}` : '0';
     // Cache and output use the same frame rate. Keep both clocks continuous across MOV loops.
