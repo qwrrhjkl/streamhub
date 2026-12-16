@@ -11,5 +11,8 @@
   "engines": {
     "node": ">=22"
   },
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "dependencies": {
+    "playwright-core": "^1.66.0"
+  }
 }

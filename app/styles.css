@@ -8637,3 +8637,144 @@ body.is-card-reordering * {
   background: #2388d8 !important;
   color: #ffffff !important;
 }
+
+/* Read-only scenes remain selectable in the rail. */
+#sceneForm[inert], #sceneRail .scene-rail-item.is-readonly {
+  filter: grayscale(1);
+  background-color: #edf0f3;
+}
+#sceneForm[inert] > * { opacity: .78; }
+#sceneForm[inert] :is(input, textarea, select, button, .custom-select-trigger),
+#sceneRail .scene-rail-item.is-readonly button {
+  background: #e4e7eb;
+  color: #39414b;
+  border-color: #cbd0d6;
+  box-shadow: none;
+}
+#sceneRail .scene-rail-item.is-readonly.active {
+  outline: 2px solid #69717c;
+  outline-offset: -2px;
+}
+#sceneRail .scene-rail-item.is-readonly button[data-action="select-scene"]::after {
+  content: "使用中 · 仅查看";
+  font-size: 12px;
+  font-weight: 600;
+  color: #49525c;
+}
+
+#launchLayers,#layerContent header,#overlayLayoutLayerPicker header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#launchLayers{width:100%;padding:15px 18px;background:#f4f7ff;color:#244888;border:1px solid #cfddfa;border-radius:10px}
+#launchLayers small{color:#546887}
+#layerContent{width:min(660px,94vw);max-height:86vh;overflow:auto;border:1px solid #dae2f1;border-radius:16px;background:white;color:#152441;padding:22px;box-shadow:0 24px 72px #07193344}
+#layerContent::backdrop{background:#101d385c}
+#layerContent header{font-size:18px;margin-bottom:18px}
+#layerContent details[hidden],#layerContent summary,#layerContent #placeSlides,#layerContent #previewSceneWatermarkBtn,#layers[hidden]{display:none!important}
+#layerContent .watermark-controls,#letterOptions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:end;margin-bottom:16px}
+#layerContent input:not([type=checkbox]),#layerContent select,#layerContent textarea{width:100%;min-width:0;box-sizing:border-box;padding:7px;border:1px solid #cdd9ed;border-radius:7px}
+#layerContent input[type=color]{height:38px;padding:3px}
+#layerContent output{color:#2359c2;float:right}
+#layerContent .overlay-item{display:grid;grid-template-columns:56px minmax(0,1fr) auto;align-items:center;gap:10px}
+#layerContent .overlay-item-actions{display:flex;gap:5px}
+#layerContent button{white-space:nowrap;padding:7px 11px}
+#layerContent #putText{background:#285ed6;color:white;margin-top:16px}
+#overlayLayoutLayerPicker section{border-bottom:1px solid #dee5f2;padding:12px 0;display:grid;gap:8px;min-width:0}
+#overlayLayoutLayerPicker header button,#overlayLayoutLayerPicker section>button:not(.layerChoice){color:#2455b8;padding:5px 9px;font-size:13px}
+#overlayLayoutLayerPicker .layerChoice{display:flex;align-items:center;gap:8px;min-width:0;width:100%;padding:8px;text-align:left}
+#overlayLayoutLayerPicker .picked{background:#e8f0ff;border-color:#7aa6fb;color:#204fa8}
+.layerChoice img{width:42px;height:32px;object-fit:contain;background:#ced6e4;border-radius:4px}
+.layerChoice span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#otherLayers{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+
+#layerContent .overlay-item[hidden]{display:none!important}
+#layerContent:not([open]){display:none}
+
+#overlayLayoutLayerPicker section{gap:4px;padding:9px 0}
+#overlayLayoutLayerPicker section header b{font-size:13px;font-weight:600;color:#46546d}
+#overlayLayoutLayerPicker section header button{padding:3px 6px;min-height:24px;height:auto;border:0;background:transparent;box-shadow:none;font-size:12px}
+#overlayLayoutLayerPicker section button.layerChoice{height:38px;min-height:0;justify-content:flex-start;font:500 12px/1.4 system-ui;padding:4px 7px;border-radius:6px}
+#overlayLayoutLayerPicker .layerChoice img{width:32px;height:24px;border-radius:3px}
+#overlayLayoutLayerPicker .layerChoice span{font-size:12px}
+#layerContent.textMode{width:min(850px,94vw);padding:18px 22px}
+#textDesk{display:grid;grid-template-columns:185px minmax(0,1fr);gap:20px}
+#textLibrary{display:flex;flex-direction:column;gap:5px;background:#f4f7fc;border-radius:10px;padding:10px;min-width:0;max-height:65vh;overflow:auto}
+#textLibrary strong{font-size:12px;color:#667898;padding:6px}
+#textLibrary button{flex:none;text-align:left;overflow:hidden;text-overflow:ellipsis;font-size:13px;border:1px solid transparent;background:transparent;box-shadow:none}
+#textLibrary button:hover{background:white}
+#textLibrary button.chosen{color:#1749bb;background:#e3ecff;border-color:#bcd1ff}
+#textLibrary button.removeText{margin-top:auto;color:#b53342}
+#textBody{min-width:0}
+#textBody #letterOptions{gap:10px 16px;grid-template-columns:repeat(6,minmax(0,1fr))}
+#textBody label{grid-column:span 3;font-size:13px;color:#43516b}
+#textBody label:has(input[type=checkbox]){grid-column:span 2}
+#textBody #letterOptions :is(input,textarea,select){font-size:14px}
+#textBody #letterOptions input[type=range]{padding:0;accent-color:#3266dc;height:28px;min-height:0;cursor:pointer}
+#textBody output{font-variant-numeric:tabular-nums}
+#textBody #letters{max-height:90px!important}
+#textBody div:has(>#letters){border-radius:8px;overflow:hidden}
+@media(max-width:720px){#textDesk{grid-template-columns:1fr}#textLibrary{max-height:145px}}
+
+#layerContent button{font-size:13px;line-height:1.3;box-sizing:border-box}
+#layerContent .overlay-item-actions button.icon-button,#layerContent>header button{display:inline-grid;place-items:center;box-sizing:border-box;padding:0;width:30px;height:30px;min-width:30px;min-height:30px;flex:0 0 30px;border-radius:7px;line-height:1}
+#layerContent .overlay-item-actions svg{width:16px;height:16px;margin:0;display:block}
+#layerContent .overlay-item-actions{align-items:center;gap:6px}
+#layerContent #slideRows .overlay-item{font-size:13px;grid-template-columns:48px minmax(0,1fr) auto;padding:8px 10px}
+#slideRows .overlay-item>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#layerContent #slideRows img{width:48px;height:32px;object-fit:contain}
+#layerContent .watermark-controls :is(input,label,button){font-size:13px}
+#layerContent .watermark-controls :is(input,button){height:36px;padding:5px 9px}
+#layerContent .watermark-controls input[type=file]::file-selector-button{font-size:12px}
+#layerContent #letters{object-fit:contain;max-height:120px!important}
+
+.sourceWindow{width:min(850px,94vw);max-height:90vh;overflow:auto;padding:20px;border:0;border-radius:14px}
+.sourceWindow::backdrop{background:#07173688}
+.sourceWindow header{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px}
+.sourceWindow img{display:block;width:100%;background:#182137}
+.sourceWindow input{width:100%;padding:8px;margin:6px 0 16px}
+.overlay-layout-layer .cut{position:absolute;display:block;pointer-events:auto;touch-action:none;background:#fbbf24;border:1px solid #fff;box-shadow:0 1px 4px #0008;border-radius:4px;z-index:8}
+.cut-top,.cut-bottom{left:45%;width:10%;min-width:12px;height:7px;cursor:ns-resize}
+.cut-left,.cut-right{top:45%;height:10%;min-height:12px;width:7px;cursor:ew-resize}
+
+#sceneForm .input-preview-action:has(#sceneMute){display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:4px 0}
+#sceneForm .input-preview-action label:has(#sceneMute){flex:none;width:auto;white-space:nowrap;font:500 13px/1.4 system-ui;margin:0 6px 0 0;padding:0;cursor:pointer}
+#sceneForm input#sceneMute{width:16px!important;height:16px!important;min-width:16px!important;min-height:16px!important;flex:none;padding:0;margin:0;accent-color:#3864dd}
+#sceneForm :is(#adjustSource,#previewSceneInputBtn){height:34px;min-height:34px;width:auto;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;line-height:1;white-space:nowrap;margin:0}
+#overlayLayoutLayerPicker:has(.source-values){padding:0;background:transparent;overflow:auto}
+#overlayLayoutLayerPicker .source-values{display:grid;gap:12px;padding:4px 6px;width:100%;box-sizing:border-box;font:500 13px/1.4 system-ui;color:#34435d}
+.source-values>div{display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px}
+.source-values>div>div{display:flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums}
+#overlayLayoutLayerPicker .source-values input[type=number]{appearance:auto;width:64px;min-width:0;height:28px;min-height:0;padding:0 4px;border:1px solid #c8d5eb;border-radius:6px;background:white;box-sizing:border-box;font:500 13px system-ui;text-align:center}
+.source-values input[type=number]::-webkit-inner-spin-button{opacity:1;appearance:auto;cursor:pointer}
+#overlayLayoutLayerPicker .source-values input[type=range]{grid-column:1/-1;accent-color:#3564de;width:100%;min-width:0;height:16px;min-height:0;padding:0;margin:0;cursor:pointer}
+.source-values small{color:#64748b;font-size:12px}
+#overlayLayoutLayerPicker .source-values button{font-size:13px;height:32px;padding:0 8px}
+
+/* Scene editing and on-air review */
+.console-app {
+ --sc-bg:#f6f8fc;--sc-panel:#fff;--sc-line:#cbd6e5;--sc-text:#16253b;--sc-sub:#465c75;--sc-mark:#174faa;--sc-tint:#e7efff;
+}
+.console-app[data-theme="night"] {
+ --sc-bg:#0e1c2a;--sc-panel:#17293c;--sc-line:#38516a;--sc-text:#eff6ff;--sc-sub:#b6cbe0;--sc-mark:#9acaff;--sc-tint:#1d3856;
+}
+#studio-scenes #sceneForm[inert],#sceneRail .scene-rail-item.is-readonly {
+ filter:none;background:var(--sc-bg)!important;color:var(--sc-text);border-color:var(--sc-line)
+}
+#sceneForm[inert] > *{opacity:1}
+#studio-scenes #sceneForm :is(h2,h3,legend,label,strong),#sceneRail .scene-rail-item strong{color:var(--sc-text)!important}
+#sceneForm :is(.form-help,.watermark-status,small),#sceneFormStatus,#sceneRail .scene-rail-item.is-readonly span{color:var(--sc-sub)!important}
+#studio-scenes #sceneForm fieldset,#sceneForm[inert] :is(input,textarea,select,button,.custom-select-trigger),#sceneRail .scene-rail-item.is-readonly button,#sceneRail .is-readonly .scene-rail-type{
+ background:var(--sc-panel)!important;color:var(--sc-sub)!important;border-color:var(--sc-line)!important;opacity:1
+}
+#sceneRail .scene-rail-item.is-readonly.active{outline:2px solid var(--sc-mark);outline-offset:-2px}
+#sceneRail .scene-rail-item.is-readonly.active button,#sceneForm[inert] button:is(.active,[aria-pressed=true]),#sceneForm #launchLayers{
+ background:var(--sc-tint)!important;color:var(--sc-mark)!important;border-color:var(--sc-line)!important
+}
+#sceneRail .scene-rail-item.is-readonly button[data-action="select-scene"]::after{color:var(--sc-mark);font-size:12px;letter-spacing:.02em}
+#sceneForm[inert] #sceneFormTitle{font-size:19px;line-height:1.5}
+#liveBrowserTools{background:var(--sc-panel);border-bottom:1px solid var(--sc-line)}
+#liveBrowserTools button{color:var(--sc-mark);background:var(--sc-tint)}
+.console-app[data-theme="night"] :is(#studioSwitcherDialog,#overlayLayoutDialog,#layerContent,.sourceWindow){background:var(--sc-bg)!important;color:var(--sc-text)!important}
+.console-app[data-theme="night"] :is(#overlayLayoutLayerPicker,#textLibrary,#letterOptions,.source-values,#sourceFrame) :is(label,span,small,b,strong){color:var(--sc-text)!important}
+.console-app[data-theme="night"] :is(#textLibrary,#overlayLayoutLayerPicker .source-values,#layerContent .overlay-item){background:var(--sc-panel)!important;color:var(--sc-text)}
+.console-app[data-theme="night"] :is(#overlayLayoutLayerPicker,#layerContent,.sourceWindow) :is(input:not([type=range]),select,textarea,button:not(.primary)){color:var(--sc-text)!important;background:var(--sc-panel)!important;border-color:var(--sc-line)!important}
+.console-app[data-theme="night"] :is(#overlayLayoutLayerPicker .picked,#textLibrary button.chosen){box-shadow:inset 3px 0 var(--sc-mark)}
+#switcherProgramStatus:not([hidden]),#switcherPreviewEmpty:not([hidden]){background:#0b1624e8;color:#f1f7ff}

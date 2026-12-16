@@ -228,7 +228,7 @@ function transportDeliveryMetrics(history, metrics, timestamp) {
     }
     if (point.counterReset || point.sessionBoundary) break;
   }
-  if (!anchor || anchorDistance > BYTE_RATE_ANCHOR_TOLERANCE_MS) {
+  if (!anchor || Number(timestamp) - Number(anchor.time) < BYTE_RATE_WINDOW_MS - 500 || anchorDistance > BYTE_RATE_ANCHOR_TOLERANCE_MS) {
     return { status: 'sampling', bitrateKbps: null, sampleElapsedSec: 0, transportShortfallPercent: null };
   }
 
@@ -1126,6 +1126,7 @@ class ProcessManager {
       return numeric;
     };
     const fallbackMeasuredFps = (
+      !sessionBoundary && !counterReset &&
       Number.isFinite(previousFrame) &&
       Number.isFinite(previousTimeSec) &&
       Number.isFinite(timeSec) &&
@@ -1150,7 +1151,7 @@ class ProcessManager {
       ...(hasFiniteMetric(currentMetrics, 'tcpSentBytes') ? { tcpSentBytes: Number(currentMetrics.tcpSentBytes) } : {}),
       ...(hasFiniteMetric(currentMetrics, 'tcpAckedBytes') ? { tcpAckedBytes: Number(currentMetrics.tcpAckedBytes) } : {}),
       ...(hasFiniteMetric(currentMetrics, 'tcpRetransBytes') ? { tcpRetransBytes: Number(currentMetrics.tcpRetransBytes) } : {}),
-      fps: clampFps(Number(currentMetrics.fps) || 0),
+      fps: versionTwo && timeSec > 0 && frame > 0 ? clampFps(frame / timeSec) : clampFps(Number(currentMetrics.fps) || 0),
       measuredFps,
       targetFps: Number(currentMetrics.targetFps) || 0,
       expectedBitrateKbps: Number(currentMetrics.expectedBitrateKbps) || 0,
@@ -2296,6 +2297,7 @@ class ProcessManager {
 
     const scene = source.sceneId && state.scenes.find(item => item.id === source.sceneId);
     const settings = mergeSettings(scene ? effectiveSceneSettings(pipeline.settings || {}, scene) : pipeline.settings);
+    require('./browserSource').activate(this.rootDir,settings);
     validateStaticWatermarkFiles(settings);
     const encodingPlan = resolveEncodingPlan(source, settings);
     const mode = settings.live.delayEnabled
@@ -2314,24 +2316,7 @@ class ProcessManager {
       throw error;
     }
     if (existingSession) this.stopPipeline(pipelineId);
-    if (settings.slideshow.images.length) {
-      let resolution = settings.video.outputResolution;
-      // Render the transparent layer once at its on-air size. Decoding full-size
-      // ARGB frames in both encoders is costly during a scene handoff.
-      if (mode === 'shared-relay' && source.sceneId && settings.slideshow.images.length > 1
-          && settings.slideshow.layout?.width < 1920 && /^\d+x\d+$/.test(resolution)) {
-        const { width, height } = slideshowLayerSize(resolution, settings.slideshow.layout);
-        if (width >= 16 && height >= 16) resolution = `${width}x${height}`;
-      }
-      const prepared = this.prepareSlideshow({
-        rootDir: this.rootDir,
-        slideshow: settings.slideshow,
-        resolution,
-        fps: settings.video.fps,
-        binaries: this.mediaBinaries,
-      });
-      if (prepared.preparedPath) settings.slideshow.preparedPath = prepared.preparedPath;
-    }
+    this.prepareSceneSlides(settings, mode, source);
     const copyMode = encodingPlan.encodingMode === 'copy';
     const targetFps = copyMode ? 0 : outputTargetFps(settings);
     const expectedBitrateKbps = copyMode ? 0 : outputExpectedBitrateKbps(settings);
@@ -2575,21 +2560,35 @@ class ProcessManager {
     ));
   }
 
+  prepareSceneSlides(settings, mode, source) {
+    if (settings.slideshow.images.length) {
+      let resolution = settings.video.outputResolution;
+      // Render the transparent layer once at its on-air size. Decoding full-size
+      // ARGB frames in both encoders is costly during a scene handoff.
+      if (mode === 'shared-relay' && source.sceneId && settings.slideshow.images.length > 1
+          && settings.slideshow.layout?.width < 1920 && /^\d+x\d+$/.test(resolution)) {
+        const { width, height } = slideshowLayerSize(resolution, settings.slideshow.layout);
+        if (width >= 16 && height >= 16) resolution = `${width}x${height}`;
+      }
+      const prepared = this.prepareSlideshow({
+        rootDir: this.rootDir,
+        slideshow: settings.slideshow,
+        resolution,
+        fps: settings.video.fps,
+        binaries: this.mediaBinaries,
+      });
+      if (prepared.preparedPath) settings.slideshow.preparedPath = prepared.preparedPath;
+    }
+  }
+
   async transitionProgram(session, { source, settings, program }) {
     this.assertProgramAvailable(source, session.pipelineId);
     if (session.source?.type === 'capture' && sameSignal(session.source, source)) {
       throw Object.assign(new Error('该采集接口已在当前节目播出'), { statusCode: 409 });
     }
     const nextSettings = mergeSettings(settings);
-    const slides = session.pipelineOriginalSettings?.slideshow;
-    if (nextSettings.slideshow.images.length > 1) {
-      const same = slides?.images?.length === nextSettings.slideshow.images.length
-        && slides.images.every((image, i) => image.path === nextSettings.slideshow.images[i].path);
-      if (!same || slides.intervalMs !== nextSettings.slideshow.intervalMs || !slides.preparedPath) {
-        throw new Error('幻灯片配置已更改，请重启任务后再切换');
-      }
-      nextSettings.slideshow.preparedPath = slides.preparedPath;
-    }
+    this.prepareSceneSlides(nextSettings, session.mode, source);
+    require('./browserSource').activate(this.rootDir,nextSettings);
     validateStaticWatermarkFiles(nextSettings);
     this.ensureDecklinkAvailable(source);
     const nextPlan = resolveEncodingPlan(source, nextSettings);

@@ -2207,7 +2207,8 @@ test('scene watermark editing and task overlays share controls but keep separate
 
 test('switcher preview preserves scene layer coordinates and intrinsic size for untouched logos', () => {
   let layers;
-  const ctx = appFunctions(['renderSwitcherPreviewOverlays', 'normalizeEditorLayout'], {
+  const ctx = appFunctions(['renderSwitcherPreviewOverlays', 'normalizeEditorLayout', 'cropStyle'], {
+    clearInterval, switchSlideTimer: null,
     document: { createElement: () => ({ style: {} }) },
     $: () => ({ replaceChildren(...items) { layers = items; } }),
   });
@@ -2216,8 +2217,8 @@ test('switcher preview preserves scene layer coordinates and intrinsic size for 
   ] });
   Object.assign(layers[0], { naturalWidth: 384, naturalHeight: 96 });
   layers[0].onload();
-  assert.deepEqual(layers[0].style, { left: '0%', top: '0%', width: '20%', height: 'auto' });
-  assert.deepEqual(layers[1].style, { left: '25%', top: '10%', width: '50%', height: 'auto' });
+  assert.deepEqual(layers[0].style, { clipPath: 'inset(0% 0% 0% 0%)', left: '0%', top: '0%', width: '20%', height: 'auto' });
+  assert.deepEqual(layers[1].style, { clipPath: 'inset(0% 0% 0% 0%)', left: '25%', top: '10%', width: '50%', height: 'auto' });
   ctx.renderSwitcherPreviewOverlays(null);
   assert.equal(layers.length, 0);
 });

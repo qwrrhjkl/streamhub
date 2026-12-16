@@ -20,6 +20,14 @@ function clone(value, fallback) {
   return JSON.parse(JSON.stringify(value));
 }
 
+function normalizeSceneSlides(value = {}) {
+  const images = normalizeWatermarks(value.images);
+  const slides = require('./slideshowCache').validateSlideshow({transitionMs:0,...value, images});
+  if (value.crop) slides.crop = clone(value.crop,{});
+  if (value.layout) slides.layout = clone(value.layout,{});
+  return slides;
+}
+
 function normalizeWatermarks(value) {
   const watermarks = Array.isArray(value) ? value : [];
   if (watermarks.length > MAX_SCENE_WATERMARKS) {
@@ -71,6 +79,9 @@ function normalizeScene(payload = {}, state = {}, existing = null) {
     loop: sourceType !== 'playlist' || (payload.loop ?? existing?.loop) !== false,
     roomId: '',
     capture: null,
+    mute: (payload.mute ?? existing?.mute) === true,
+    sourceLayout: payload.sourceLayout === undefined ? existing?.sourceLayout : payload.sourceLayout,
+    slideshow: normalizeSceneSlides(payload.slideshow ?? existing?.slideshow),
     watermarks: normalizeWatermarks(payload.watermarks ?? (existing && existing.watermarks)),
   };
 
@@ -135,6 +146,8 @@ function taskWatermarkFingerprint(settings = {}) {
 
 function effectiveSceneSettings(taskSettings = {}, scene = {}, asset = null, pipelineId = '') {
   const settings = clone(taskSettings, {});
+  settings.audio = { ...settings.audio, mute: scene.mute === true };
+  if(scene.sourceLayout)settings.video={...settings.video,sourceLayout:scene.sourceLayout};
   const taskWatermarks = Array.isArray(settings.watermarks) ? settings.watermarks : [];
   const sceneWatermarks = Array.isArray(scene.watermarks) ? clone(scene.watermarks, []) : [];
   const matchingRecording = Boolean(
@@ -145,6 +158,7 @@ function effectiveSceneSettings(taskSettings = {}, scene = {}, asset = null, pip
   );
 
   settings.watermarks = matchingRecording ? [] : [...sceneWatermarks, ...clone(taskWatermarks, [])];
+  if (scene.slideshow) settings.slideshow = normalizeSceneSlides(scene.slideshow);
   if (matchingRecording) {
     settings.watermark = null;
     settings.slideshow = { ...(isPlainObject(settings.slideshow) ? settings.slideshow : {}), images: [] };

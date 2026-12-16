@@ -99,6 +99,7 @@ function normalizeSlideshow(input) {
   const value = isPlainObject(input) ? input : {};
   const layout = normalizeOverlayLayout(value.layout);
   return {
+    ...(value.crop ? {crop:value.crop}:{}),
     images: normalizeAssetList(value.images, '幻灯片'),
     intervalMs: Number.isFinite(Number(value.intervalMs)) ? Number(value.intervalMs) : 2000,
     transitionMs: Number.isFinite(Number(value.transitionMs)) ? Number(value.transitionMs) : 700,
@@ -437,14 +438,15 @@ function visualOverlayPlan(settings, source, { resetInputTimeline = false, switc
     ...(merged.slideshow.preparedPath
       ? [{
         path: merged.slideshow.preparedPath,
-        layout: merged.slideshow.layout,
+        crop: merged.slideshow.crop, layout: merged.slideshow.layout,
         kind: merged.slideshow.images.length > 1 ? 'slideshow-cache' : 'static-slide',
       }]
       : merged.slideshow.images.length === 1
-        ? [{ ...merged.slideshow.images[0], layout: merged.slideshow.layout, kind: 'static-slide' }]
+        ? [{ ...merged.slideshow.images[0], crop: merged.slideshow.crop, layout: merged.slideshow.layout, kind: 'static-slide' }]
         : []),
   ];
-  if (!layers.length && !customFallback && !resetInputTimeline && !switchable) return null;
+  const transform = !customFallback && merged.video.sourceLayout;
+  if (!transform && !layers.length && !customFallback && !resetInputTimeline && !switchable) return null;
 
   const inputArgs = [];
   const localVideo = ['playlist', 'file'].includes(source?.type);
@@ -468,10 +470,21 @@ function visualOverlayPlan(settings, source, { resetInputTimeline = false, switc
       ? `[0:v]fps=${fps}:start_time=0,${outputScale}settb=AVTB[source0]`
       : `[0:v]fps=${fps},${outputScale}settb=AVTB${resetInputTimeline ? ',setpts=PTS-STARTPTS' : ''}[source0]`;
   const filters = [sourceFilter];
+  if(transform){
+    const {width,x,y,crop={}}=transform;
+    const W=Number(size?.[1])||1920,H=Number(size?.[2])||1080;
+    const w=Math.round(width*W/1920),h=Math.round(width*H/1920);
+    const l=Math.round(w*(crop.left||0)),t=Math.round(h*(crop.top||0));
+    const cw=w-l-Math.round(w*(crop.right||0)),ch=h-t-Math.round(h*(crop.bottom||0));
+    const px=Math.round(x*W/1920)+l,py=Math.round(y*H/1080)+t;
+    if(![w,h,l,t,cw,ch,px,py].every(Number.isFinite)||w<2||w>W*3||h>H*3||cw<1||cw>w||ch<1||ch>h||Math.abs(px)>W*4||Math.abs(py)>H*4)throw settingsValidationError('画面源布局无效');
+    filters[0]=sourceFilter.replace('[source0]','[unframed]');
+    filters.push(`[unframed]scale=${w}:${h},setsar=1,crop=${cw}:${ch}:${l}:${t}:exact=1,pad=${2*Math.ceil((Math.max(W,px+cw)-Math.min(0,px))/2)}:${2*Math.ceil((Math.max(H,py+ch)-Math.min(0,py))/2)}:${Math.max(0,px)}:${Math.max(0,py)}:black,crop=${W}:${H}:${Math.max(0,-px)}:${Math.max(0,-py)}:exact=1[source0]`);
+  }
   let sourceLabel = 'source0';
   layers.forEach((layer, index) => {
     if (layer.kind === 'slideshow-cache') inputArgs.push('-stream_loop', '-1', '-i', String(layer.path));
-    else inputArgs.push('-loop', '1', '-framerate', '1', '-i', String(layer.path));
+    else inputArgs.push('-loop', '1', '-framerate', layer.browser ? '8' : '1', '-i', String(layer.path));
     const inputIndex = firstVisualInputIndex + index;
     const layout = normalizeOverlayLayout(layer.layout);
     // In scale2ref, iw is the reference video width and main_a is the image aspect.
@@ -501,12 +514,20 @@ function visualOverlayPlan(settings, source, { resetInputTimeline = false, switc
         `[layerInput${index}][${sourceLabel}]scale2ref=w=${scaleWidth}:h=${scaleHeight}[layer${index}][base${index}]`,
       );
     }
+    let visible = 'layer'+index;
+    if (layer.crop) {
+      const [l,t,r,b] = ['left','top','right','bottom'].map(k=>Math.min(.98,Math.max(0,Number(layer.crop[k])||0)));
+      if (l+r<1 && t+b<1 && l+t+r+b>0) {
+        visible='trimmed'+index;
+        filters.push(`[layer${index}]format=rgba,crop=w='max(1,iw*${1-l-r})':h='max(1,ih*${1-t-b})':x=iw*${l}:y=ih*${t}:exact=1,pad=ceil(iw/${1-l-r}):ceil(ih/${1-t-b}):round(iw*${l}/${1-l-r}):round(ih*${t}/${1-t-b}):color=black@0[${visible}]`);
+      }
+    }
     const base = fixedSlide ? sourceLabel : `base${index}`;
     const overlayFormat = switchable ? 'yuv420' : 'auto';
     const isLast = index === layers.length - 1;
     const outputLabel = isLast ? 'vout' : `composite${index}`;
     filters.push(
-      `[${base}][layer${index}]overlay=${overlayX}:${overlayY}:format=${overlayFormat}:shortest=0:eof_action=repeat:repeatlast=1${isLast ? ',format=yuv420p' : ''}[${outputLabel}]`,
+      `[${base}][${visible}]overlay=${overlayX}:${overlayY}:format=${overlayFormat}:shortest=0:eof_action=repeat:repeatlast=1${isLast ? ',format=yuv420p' : ''}[${outputLabel}]`,
     );
     sourceLabel = outputLabel;
   });
@@ -518,7 +539,8 @@ function visualOverlayPlan(settings, source, { resetInputTimeline = false, switc
   };
 }
 
-function inputTimelineAudioArgs(source, encodingPlan) {
+function inputTimelineAudioArgs(source, encodingPlan, mute) {
+  if (mute) return ['-filter:a:0','aresample=async=1:first_pts=0,volume=0'];
   if (!normalizeInputTimeline(source, encodingPlan)) return [];
   const filter = ['file', 'playlist'].includes(source.type)
     ? 'aresample=async=1:first_pts=0'
@@ -536,6 +558,7 @@ function audioArgs(settings, encodingPlan) {
   const audio = merged.audio;
   const bitrate = audio.tracks && audio.tracks[0] && audio.tracks[0].bitrateKbps ? audio.tracks[0].bitrateKbps : 320;
   const channels = audio.channels === 'mono' ? '1' : '2';
+  if (audio.mute) return ['-c:a','aac','-ar','48000','-ac',channels,'-b:a',bitrate+'k'];
   if (encodingPlan.audioEncoder === 'copy') return ['-c:a', 'copy'];
   return ['-c:a', encodingPlan.audioEncoder, '-ar', String(audio.sampleRate || '48000'), '-ac', channels, '-b:a', `${bitrate}k`];
 }
@@ -779,6 +802,7 @@ function createRelayPlan(source, settings) {
     '-hide_banner', '-nostdin', '-stats_period', '1',
     ...buildInputArgs(source),
     ...mapArgs(source),
+    ...(merged.audio.mute ? ['-af','volume=0'] : []),
     ...videoArgs(merged, encodingPlan),
     ...audioArgs(merged, encodingPlan),
     '-f', 'mpegts', outputUrl,
@@ -889,7 +913,7 @@ function buildOutputArgs(sourceOrRelay, destination, settings) {
     ...(overlays ? overlays.args : []),
     ...mapArgs(sourceOrRelay, Boolean(overlays)),
     ...videoArgs(merged, encodingPlan, overlayActive),
-    ...inputTimelineAudioArgs(sourceOrRelay, encodingPlan),
+    ...inputTimelineAudioArgs(sourceOrRelay, encodingPlan, merged.audio.mute),
     ...audioArgs(merged, encodingPlan),
   ];
   if (format) args.push('-f', format);
@@ -948,7 +972,7 @@ function buildSharedRelayArgs(
         ...(encodingPlan.videoEncoder === 'h264_nvenc' ? ['-forced-idr', '1'] : []),
       ]
       : []),
-    ...inputTimelineAudioArgs(source, encodingPlan),
+    ...inputTimelineAudioArgs(source, encodingPlan, merged.audio.mute),
     ...audioArgs(merged, encodingPlan),
     '-muxdelay', '0', '-muxpreload', '0',
     '-f', 'tee',
@@ -985,6 +1009,19 @@ function previewOutputArgs({ audioInputIndex = 0, audio = false, format = 'mpjpe
 }
 
 function buildDirectPreviewArgs(source, options = {}) {
+  if (options.sceneLayers?.watermarks?.length || options.sceneLayers?.video?.sourceLayout) {
+    const plan = visualOverlayPlan(options.sceneLayers, source);
+    const out = previewOutputArgs({...options, audioInputIndex:sourceInputLayout(source).audioInputIndex});
+    const vf = out.indexOf('-vf');
+    out[out.indexOf('-map')+1] = '[vout]';
+    if (vf >= 0) {
+      const [,filter] = out.splice(vf,2);
+      const last = plan.args.length-1;
+      plan.args[last] += ';[vout]'+filter+'[monitorOut]';
+      out[out.indexOf('-map')+1] = '[monitorOut]';
+    }
+    return ['-hide_banner','-nostdin','-stats_period','1',...buildInputArgs(source),...plan.args,...out];
+  }
   return [
     '-hide_banner', '-nostdin', '-stats_period', '1',
     ...buildInputArgs(source),
@@ -1021,6 +1058,8 @@ function buildRelayOutputArgs(channel, destination) {
     '-fflags', '+genpts',
     '-flags', 'low_delay',
     '-max_delay', '0',
+    '-f', 'mpegts', '-analyzeduration', '300000', '-probesize', '1048576',
+    '-readrate', '1', '-readrate_initial_burst', '0.1',
     '-i', channel.inputUrl,
     '-map', '0:v:0?', '-map', '0:a:0?',
     '-c', 'copy',
@@ -1063,7 +1102,7 @@ function buildTeeOutputArgs(source, destinations, settings) {
     ...(overlays ? overlays.args : []),
     ...mapArgs(source, Boolean(overlays)),
     ...videoArgs(merged, encodingPlan, overlayActive),
-    ...inputTimelineAudioArgs(source, encodingPlan),
+    ...inputTimelineAudioArgs(source, encodingPlan, merged.audio.mute),
     ...audioArgs(merged, encodingPlan),
     '-f', 'tee',
     enabledDestinations.map(teeDestinationSpec).join('|'),

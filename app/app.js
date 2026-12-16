@@ -2192,7 +2192,7 @@ function normalizeEncodingInput(input = {}) {
     if (!scene) return { type: '', url: '' };
     const source = sceneInput(scene);
     return { type: source.type === 'file' ? 'playlist' : source.type, url: source.url || '',
-      sceneVisual: Boolean(scene.watermarks?.length), fromScene: true };
+      sceneVisual: Boolean(scene.watermarks?.length || scene.slideshow?.images?.length), fromScene: true };
   }
   return {
     type: input.type === 'pull' ? 'url' : String(input.type || ''),
@@ -2892,6 +2892,9 @@ function cloneSceneDraft(scene) {
     capture: { ...scene.capture },
     playlist: Array.isArray(scene.playlist) ? [...scene.playlist] : [],
     stream: { url: String(scene.stream && scene.stream.url || '') },
+    mute: scene.mute === true,
+    sourceLayout: structuredClone(scene.sourceLayout||null),
+    slideshow: structuredClone(scene.slideshow || {images:[],intervalMs:2000,transitionMs:0}),
     watermarks: Array.isArray(scene.watermarks) ? scene.watermarks.map(item => ({ ...item })) : [],
   };
 }
@@ -2968,6 +2971,7 @@ function sceneOwnerId() {
 }
 
 function renderSceneRail() {
+  queueMicrotask(syncSceneRailLocks);
   const scenes = state.scenes || [];
   const pipelines = state.pipelines || [];
   $('#sceneCount').textContent = String(scenes.length);
@@ -3034,7 +3038,88 @@ function renderScenePlaylist() {
   refreshIcons();
 }
 
+let editingLetter;
+let letterOwner;
+function drawLetter(values) {
+  const style = {};
+  for (const field of document.querySelectorAll('#letterOptions input:not([type=file]),#caption,#face')) {
+    const key = field.type === 'checkbox' ? 'checked' : 'value';
+    if (values) field[key] = values[field.id] ?? field[key];
+    style[field.id] = field[key];
+  }
+  $('#alphaText').previousElementSibling.textContent=style.alphaText+'%';
+  $('#alphaPaper').previousElementSibling.textContent=style.alphaPaper+'%';
+  const canvas = $('#letters');
+  const ctx = canvas.getContext('2d');
+  const size = Math.min(300, Math.max(12, Number(style.pt)));
+  const font = (style.boldText ? 'bold ' : '') + size + 'px "' + style.face.replace(/["\\]/g,'') + '", sans-serif';
+  ctx.font = font;
+  const lines = style.verticalText ? Array.from(style.caption || ' ') : style.caption.split('\n');
+  const width = Math.ceil(Math.max(size,...lines.map(line => ctx.measureText(line).width)) + size*.5);
+  const height = Math.ceil(size * (lines.length*1.25 + .3));
+  const scale = Math.min(1,3840/width,2160/height);
+  canvas.style.width=Math.min(100,width/9.6)+'%';
+  canvas.style.height='auto';
+  canvas.width = Math.ceil(width*scale);
+  canvas.height = Math.ceil(height*scale);
+  ctx.scale(scale,scale);
+  ctx.font = font;
+  ctx.globalAlpha = style.alphaPaper/100;
+  ctx.fillStyle = style.paper;
+  ctx.fillRect(0,0,width,height);
+  ctx.globalAlpha = style.alphaText/100;
+  const gradient = ctx.createLinearGradient(0,0,0,height);
+  gradient.addColorStop(0,style.ink);
+  gradient.addColorStop(1,style.secondInk);
+  ctx.fillStyle = style.gradientText ? gradient : style.ink;
+  ctx.textBaseline = 'middle';
+  lines.forEach((line,i)=>ctx.fillText(line,size*.25,size*(.75+i*1.25)));
+  return style;
+}
+function editLetter(item) {
+  editingLetter = item;
+  $('#putText').textContent = item ? '更新文字' : '添加文字';
+  $('#letterOptions').parentElement.open = Boolean(item);
+  drawLetter(item?.letter || {caption:''});
+}
+function renderSceneSlides() {
+  if (letterOwner !== sceneDraft) {
+    letterOwner = sceneDraft;
+    editLetter(null);
+    $('#slideFiles').value = '';
+  }
+  const slides = sceneDraft.slideshow ||= {images:[], intervalMs:2000,transitionMs:0};
+  const count = sceneDraft.watermarks.filter(x=>x.letter).length;
+  $('#layerCount').textContent = '图片 ' + (sceneDraft.watermarks.length-count) + '　幻灯片 ' + slides.images.length + '　文字 ' + count;
+  $('#slideDelay').value = slides.intervalMs;
+  $('#placeSlides').disabled = !slides.images.length;
+  $('#slideRows').replaceChildren(...slides.images.map((item,i)=>{
+    const row = document.createElement('div');
+    row.className='overlay-item';
+    row.innerHTML='<img class="overlay-thumb" alt=""><span></span><div class="overlay-item-actions"></div>';
+    row.firstChild.src=item.url;
+    row.children[1].textContent=(i+1)+' · '+item.name;
+    for(const [label,delta] of [['上移',-1],['下移',1],['移除',0]]) {
+      const button=document.createElement('button');
+      button.type='button';
+      button.title=label;
+      button.setAttribute('aria-label',label);
+      button.className=delta?'icon-button':'icon-button danger';
+      const path=delta===1?'M6 9l6 6 6-6':delta===-1?'M6 15l6-6 6 6':'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7';
+      button.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg>';
+      button.disabled=!slides.images[i+delta];
+      button.onclick=()=>{
+        slides.images.splice(i,1);
+        if(delta) slides.images.splice(i+delta,0,item);
+        renderSceneSlides();
+      };
+      row.lastChild.append(button);
+    }
+    return row;
+  }));
+}
 function renderSceneWatermarks() {
+  renderSceneSlides();
   const watermarks = sceneDraft.watermarks || [];
   $('#previewSceneWatermarkBtn').disabled = !watermarks.length || studioActionPending;
   $('#sceneWatermarkList').innerHTML = watermarks.map((item, index) => `<div class="overlay-item">
@@ -3051,7 +3136,61 @@ function renderSceneWatermarks() {
     ? `已添加 ${watermarks.length} 张，越靠后的水印层级越高。`
     : '当前场景不叠加独立水印。';
   bindRendererActions($('#sceneWatermarkList'));
+  document.querySelectorAll('#sceneWatermarkList .overlay-item-actions').forEach((actions,i)=>{
+    const item=watermarks[i];
+    if (!item.letter) return;
+    actions.closest('.overlay-item').hidden=true;
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent='编辑文字';
+    button.onclick=()=>editContent(1,item);
+    actions.prepend(button);
+  });
   refreshIcons();
+}
+
+function sceneLocked(sceneId = selectedSceneId) {
+  return Boolean(sceneId && state.pipelines?.some(p =>
+    pipelineStatusIsActive(pipelineRuntimeStatus(p)) &&
+    programSceneId(state.programs?.[p.id], p) === sceneId));
+}
+
+function syncSceneRailLocks() {
+  for (const button of document.querySelectorAll('#sceneRail [data-action="select-scene"]')) {
+    button.closest('.scene-rail-item')?.classList.toggle('is-readonly', sceneLocked(button.dataset.id));
+  }
+}
+
+function syncSceneLock() {
+  const form = $('#sceneForm');
+  if (!form) return;
+  const locked = sceneLocked();
+  form.inert = locked;
+  document.querySelector('#liveBrowserTools')?.remove();
+  if (form.parentElement.classList.contains('scene-editor-column') &&
+      !(locked && sceneDraft?.watermarks?.some(x=>x.browser))) {
+    form.parentElement.replaceWith(form);
+  }
+  if(locked && sceneDraft?.watermarks?.some(x=>x.browser)){
+    const tools=document.createElement('div');tools.id='liveBrowserTools';form.parentElement.insertBefore(tools,form);
+    // Keep the live controls outside the inert form, inside the same grid cell.
+    if (!form.parentElement.classList.contains('scene-editor-column')) {
+      const column=document.createElement('div');
+      column.className='scene-editor-column';
+      column.style.minWidth='0';
+      form.before(column);
+      column.append(tools,form);
+    }
+    tools.style.cssText='padding:12px 18px;display:flex;flex-wrap:wrap;gap:8px';
+    browserRows(tools,sceneDraft,true);
+  }
+  syncSceneRailLocks();
+  if (locked) {
+    $('#sceneFormTitle').textContent = '使用中 · 仅查看 · ' + sceneDraft.name;
+    $('#deleteSceneBtn').hidden = true;
+    $('#saveSceneBtn').disabled = true;
+    $('#saveSceneBtn').textContent = '仅查看';
+  }
 }
 
 function renderSceneWorkspace() {
@@ -3075,6 +3214,7 @@ function renderSceneWorkspace() {
     roomPicker.add(option);
   }
   setControlValue(form, 'roomId', sceneDraft.roomId, '直播间不存在');
+  $('#sceneMute').checked = sceneDraft.mute === true;
   $('#sceneLoop').checked = sceneDraft.loop;
   renderDecklinkFormatOptions([]);
   const controls = {
@@ -3098,6 +3238,7 @@ function renderSceneWorkspace() {
   renderSceneSourceType();
   renderScenePlaylist();
   renderSceneWatermarks();
+  syncSceneLock();
 }
 
 function formatMediaBytes(value) {
@@ -3267,6 +3408,7 @@ function syncSceneDraft() {
   sceneDraft.name = $('#sceneName').value;
   sceneDraft.stream = { url: $('#sceneStreamUrl').value };
   sceneDraft.roomId = form.elements.roomId.value;
+  sceneDraft.mute = $('#sceneMute').checked;
   sceneDraft.loop = $('#sceneLoop').checked;
   if (sceneDraft.sourceType === 'capture') {
     sceneDraft.capture = capturePayloadFromValues(new FormData(form));
@@ -3294,6 +3436,7 @@ function sceneInputError(scene, { preview = false } = {}) {
 }
 
 async function saveScene() {
+  if (sceneLocked()) return uiAlert('场景正在使用，仅可查看');
   if (studioActionPending) return;
   const payload = scenePayloadFromEditor();
   if (!payload.name) return uiAlert('请输入场景名称');
@@ -3634,6 +3777,7 @@ async function refreshSwitcherState(s, preferred = '') {
     const previous = programSceneId(s.program, switcherPipeline());
     const live = programSceneId(snapshot.program, switcherPipeline());
     s.program = snapshot.program;
+    if(previous!==live && s.synced) startProgramMonitor();
     s.unavailable = snapshot.unavailable;
     if (!s.synced) $('#studioSwitcherStatus').textContent = '';
     s.synced = true;
@@ -3653,7 +3797,9 @@ async function refreshSwitcherState(s, preferred = '') {
   }
 }
 
+let switchSlideTimer;
 function renderSwitcherPreviewOverlays(scene) {
+  clearInterval(switchSlideTimer);
   const images = (scene?.watermarks || []).map(item => {
     const image = document.createElement('img');
     image.alt = '';
@@ -3664,11 +3810,26 @@ function renderSwitcherPreviewOverlays(scene) {
       image.style.width = `${layout.width / 1920 * 100}%`;
       image.style.height = 'auto';
     };
+    image.style.clipPath=cropStyle(item.crop);
     image.onload = position;
     image.src = item.url || '';
     if (item.layout) position();
     return image;
   });
+  const slides=scene?.slideshow;
+  if (slides?.images?.length) {
+    const img=document.createElement('img');
+    const layout=slides.layout || {x:0,y:0,width:1920};
+    img.style.cssText='left:'+layout.x/19.2+'%;top:'+layout.y/10.8+'%;width:'+layout.width/19.2+'%;height:auto';
+    let i=0;
+    img.style.clipPath=cropStyle(slides.crop);
+    img.src=slides.images[0].url;
+    images.push(img);
+    if(slides.images.length>1) switchSlideTimer=setInterval(()=>{
+      i=(i+1)%slides.images.length;
+      img.src=slides.images[i].url;
+    },slides.intervalMs);
+  }
   $('#switcherPreviewOverlays').replaceChildren(...images);
 }
 
@@ -3696,6 +3857,7 @@ async function stopStudioPreviewSession(id) {
 }
 
 async function releaseScenePreviewSession() {
+  studioSwitcherState.pvwFeed?.abort();
   const id = studioSwitcherState.previewSessionId;
   studioSwitcherState.previewSessionId = '';
   $('#switcherPreviewImage').removeAttribute('src');
@@ -3748,6 +3910,33 @@ async function playSwitcherVideoAt(index, { restart = false } = {}) {
   updateSwitcherPlaybackUi();
 }
 
+function watchMonitorImage(image, current, retry, status) {
+  image.cancelMonitor?.();
+  let timer;
+  function cancel() {
+    clearTimeout(timer);
+    image.removeEventListener('load', ready);
+    image.removeEventListener('error', failed);
+  }
+  function ready() {
+    clearTimeout(timer);
+    if (current() && status) status.hidden = true;
+  }
+  function failed() {
+    cancel();
+    if (!current()) return;
+    if (status) {
+      status.hidden = false;
+      status.textContent = '画面连接中断，正在重连…';
+    }
+    timer = setTimeout(() => { if (current()) retry(); }, 2500);
+  }
+  image.cancelMonitor = cancel;
+  image.addEventListener('load', ready);
+  image.addEventListener('error', failed);
+  timer = setTimeout(() => image.naturalWidth ? ready() : failed(), 10000);
+}
+
 async function selectSwitcherScene(sceneId) {
   const s = studioSwitcherState;
   const selection = ++s.selection;
@@ -3766,41 +3955,100 @@ async function selectSwitcherScene(sceneId) {
   if (scene.sourceType === 'playlist') return playSwitcherVideoAt(0, { restart: true });
   const original = scene.id === 'original';
   const request = original ? createPipelineInputPreviewRequest(switcherPipeline()) : { input: { type: 'scene', sceneId } };
-  try {
-    const preview = await api('/api/previews', { method: 'POST', body: JSON.stringify(request) });
-    if (!current()) return stopStudioPreviewSession(preview.id);
-    s.previewSessionId = preview.id;
-    const image = $('#switcherPreviewImage');
-    image.src = `/api/previews/${encodeURIComponent(preview.id)}/stream`;
-    image.hidden = false;
-    $('#switcherPreviewEmpty').hidden = true;
-    $('#switcherPreviewProgress').textContent = original ? describePipelineInput(switcherPipeline()) : sceneSourceLabel(scene);
-  } catch (error) {
-    if (current()) $('#switcherPreviewEmpty').textContent = error.message;
+  $('#switcherPreviewProgress').textContent = original ? describePipelineInput(switcherPipeline()) : sceneSourceLabel(scene);
+  void switchFeed(s,'pvwFeed',request);
+}
+
+async function switchFeed(s,side,request){
+  s[side]?.abort();
+  const control=new AbortController();
+  s[side]=control;
+  const current=()=>!control.signal.aborted && studioSwitcherState===s && $('#studioSwitcherDialog').open;
+  const img=$(side==='pgmFeed'?'#switcherProgramImage':'#switcherPreviewImage');
+  const placeholder=$(side==='pgmFeed'?'#switcherProgramStatus':'#switcherPreviewEmpty');
+  img.hidden=true;
+  let failures=0;
+  while(current()){
+    let id,timeout;
+    const attempt=new AbortController();
+    const cancel=()=>attempt.abort();
+    control.signal.addEventListener('abort',cancel,{once:true});
+    const arm=ms=>{
+      clearTimeout(timeout);
+      timeout=setTimeout(cancel,ms);
+    };
+    try{
+      const message=failures?'画面中断，正在重新连接…':'正在等待输入源首帧…';
+      placeholder.hidden=false;
+      placeholder.textContent=message;
+
+      arm(14000);
+      const preview=await api('/api/previews',{method:'POST',body:JSON.stringify({...request,format:'mjpeg',rawScene:true}),signal:attempt.signal});
+      id=preview.id;
+      if(!current())return;
+      const response=await fetch('/api/previews/'+encodeURIComponent(id)+'/stream?format=mjpeg&epoch='+Date.now(),{signal:attempt.signal,cache:'no-store'});
+      if(!response.ok||!response.body)throw Error('预览连接失败');
+      const reader=response.body.getReader();
+      let parts=[],bytes=0,last=-1,seen=false;
+      while(current()){
+        const {done,value}=await reader.read();
+        if(done)throw Error('预览已结束');
+        let start=0;
+        for(let i=0;i<value.length;i++){
+          const byte=value[i];
+          if(last===255 && byte===216 && !parts.length){
+            parts.push(new Uint8Array([255,216]));
+            start=i+1;
+          }
+          if(last===255 && byte===217 && parts.length){
+            parts.push(value.subarray(start,i+1));
+            const url=URL.createObjectURL(new Blob(parts,{type:'image/jpeg'}));
+            parts=[];bytes=0;
+            try{
+              const frame=new Image();
+              frame.src=url;
+              await frame.decode();
+              if(!current())return;
+              attempt.signal.throwIfAborted();
+              img.src=url;
+              await img.decode();
+              if(!current())return;
+              img.hidden=false;
+              placeholder.hidden=true;
+              
+              seen=true;
+              failures=0;
+              arm(8000);
+            }finally{URL.revokeObjectURL(url)}
+            start=i+1;
+          }
+          last=byte;
+        }
+        if(parts.length)parts.push(value.subarray(start));
+        bytes+=value.length-start;
+        if(bytes>12*1024*1024)throw Error('画面数据异常');
+      }
+    }catch(error){
+      if(!current())return;
+      failures++;
+      img.hidden=true;
+      placeholder.hidden=false;
+      placeholder.textContent='暂未收到画面，正在重连…';
+
+    }finally{
+      clearTimeout(timeout);
+      control.signal.removeEventListener('abort',cancel);
+      attempt.abort();
+      if(id)await stopStudioPreviewSession(id);
+    }
+    if(current())await new Promise(resolve=>setTimeout(resolve,Math.min(5000,1000*failures)));
   }
 }
 
-async function startProgramMonitor() {
-  const s = studioSwitcherState;
-  const pipelineId = s.pipelineId;
-  if (!pipelineId) return;
-  $('#switcherProgramStatus').hidden = false;
-  $('#switcherProgramStatus').textContent = '正在连接当前直播画面…';
-  try {
-    const preview = await api('/api/previews', {
-      method: 'POST', body: JSON.stringify(createProgramPreviewRequest(pipelineId)),
-    });
-    if (s !== studioSwitcherState || !$('#studioSwitcherDialog').open) {
-      await stopStudioPreviewSession(preview.id);
-      return;
-    }
-    studioSwitcherState.programSessionId = preview.id;
-    const image = $('#switcherProgramImage');
-    image.src = `/api/previews/${encodeURIComponent(preview.id)}/stream?epoch=${Date.now()}`;
-    image.hidden = false;
-  } catch (error) {
-    if (s === studioSwitcherState) $('#switcherProgramStatus').textContent = error.message;
-  }
+
+function startProgramMonitor() {
+  const s=studioSwitcherState;
+  if(s.pipelineId) void switchFeed(s,'pgmFeed',createProgramPreviewRequest(s.pipelineId));
 }
 
 async function openStudioSwitcher(pipelineId) {
@@ -3844,6 +4092,9 @@ async function switchSceneToProgram() {
     if (s !== studioSwitcherState) return;
     s.program = program;
     (state.programs ||= {})[s.pipelineId] = program;
+    if (sceneDraft && Boolean($('#sceneForm')?.inert) !== sceneLocked()) renderSceneWorkspace();
+    else syncSceneRailLocks();
+    startProgramMonitor();
     preferred = previous;
     $('#studioSwitcherStatus').textContent = `已切换至“${scene.name}”`;
   } catch (error) {
@@ -3859,6 +4110,9 @@ async function switchSceneToProgram() {
 }
 
 function detachStudioSwitcher() {
+  studioSwitcherState.pvwFeed?.abort();
+  studioSwitcherState.pgmFeed?.abort();
+  clearInterval(switchSlideTimer);
   const ids = [studioSwitcherState.previewSessionId, studioSwitcherState.programSessionId].filter(Boolean);
   const video = $('#switcherPreviewVideo');
   if (video) {
@@ -4688,7 +4942,9 @@ function renderPipelineInputReferences() {
   const scenes = state.scenes || [];
   picker.replaceChildren(new Option(scenes.length ? '请选择场景' : '请先在场景编排中新建场景', ''));
   for (const scene of scenes) {
-    const conflict = usage.get(pipelineCaptureResource({ input: sceneInput(scene) })?.key);
+    const conflict = state.pipelines?.find(p => p.id !== editingPipelineId &&
+      p.input?.type === 'scene' && p.input.sceneId === scene.id)
+      || usage.get(pipelineCaptureResource({ input: sceneInput(scene) })?.key);
     const detail = conflict ? `已被“${conflict.name || conflict.id}”占用` : sceneSourceLabel(scene);
     const option = new Option(`${scene.name} · ${detail}`, scene.id);
     option.disabled = Boolean(conflict);
@@ -4764,8 +5020,10 @@ function renderDestinationPicker() {
   picker.disabled = false;
   picker.innerHTML = '<option value="">选择一个输出目标</option>' + destinations.map(destination => {
     const alreadySelected = selectedDestinationIds.includes(destination.id);
-    const disabled = destination.enabled === false || alreadySelected;
-    const suffix = destination.enabled === false ? '（已禁用）' : alreadySelected ? '（已添加）' : '';
+    const owner = state.pipelines?.find(p => p.id !== editingPipelineId && p.destinationIds?.includes(destination.id));
+    const disabled = destination.enabled === false || alreadySelected || Boolean(owner);
+    const suffix = owner ? '（已被“' + escapeHtml(owner.name || owner.id) + '”占用）'
+      : destination.enabled === false ? '（已禁用）' : alreadySelected ? '（已添加）' : '';
     return `<option value="${escapeHtml(destination.id)}" ${disabled ? 'disabled' : ''}>${escapeHtml(destination.name)}${suffix}</option>`;
   }).join('');
 }
@@ -4890,6 +5148,7 @@ function bindRendererActions(container) {
 }
 
 function addSelectedDestination() {
+  if ($('#destinationPicker').selectedOptions[0]?.disabled) return;
   const picker = $('#destinationPicker');
   const id = picker && picker.value;
   if (!id) return uiAlert('请先从下拉菜单选择一个输出目标');
@@ -5154,7 +5413,7 @@ async function pollPipelineCardMonitor(pipelineId, session) {
     const preview = await api(`/api/previews/${encodeURIComponent(session.id)}`);
     if (pipelineCardMonitorState.sessions.get(pipelineId) !== session) return;
     renderPipelineCardMonitor(pipelineId, preview);
-    if (preview.state === 'failed') {
+    if (['failed', 'no-signal'].includes(preview.state)) {
       session.failedStreak = (session.failedStreak || 0) + 1;
       if (session.failedStreak >= 3) {
         releasePipelineCardMonitor(pipelineId).finally(pumpPipelineCardMonitors);
@@ -5182,6 +5441,9 @@ function attachCardMonitor(pipelineId, session) {
     if (!image.closest('.view.active')) {
       if (image.hasAttribute('src')) image.removeAttribute('src');
     } else if (image.getAttribute('src') !== url) {
+      watchMonitorImage(image, () => pipelineCardMonitorState.sessions.get(pipelineId) === session &&
+        image.isConnected && image.closest('.view.active') && image.getAttribute('src') === url,
+        () => releasePipelineCardMonitor(pipelineId).finally(pumpPipelineCardMonitors));
       image.src = url;
     }
   }
@@ -5190,7 +5452,10 @@ function attachCardMonitor(pipelineId, session) {
 
 function pipelineMonitorRequest(pipeline) {
   const running = runningStudioPipelines(state.pipelines, state.monitor).some(item => item.id === pipeline.id);
-  return running ? createProgramPreviewRequest(pipeline.id) : createPipelineInputPreviewRequest(pipeline);
+  if(running)return createProgramPreviewRequest(pipeline.id);
+  const request=createPipelineInputPreviewRequest(pipeline);
+  if(pipeline.input?.type==='scene')request.sceneRevision=findScene(pipeline.input.sceneId)?.updatedAt;
+  return request;
 }
 
 async function startPipelineCardMonitor(pipelineId) {
@@ -6419,7 +6684,7 @@ async function playInputPreviewWithAudio() {
 }
 
 function overlayLayoutItems() {
-  return overlayLayoutState.scene ? overlayLayoutState.scene.watermarks : overlayItems(overlayLayoutState.kind);
+  return overlayLayoutState.scene ? (overlayLayoutState.kind === "slideshow" ? overlayLayoutState.scene.slideshow.images : overlayLayoutState.scene.watermarks) : overlayItems(overlayLayoutState.kind);
 }
 
 function overlayLayoutAssetKey(item = {}, index = 0) {
@@ -6432,7 +6697,7 @@ function overlayLayoutDimensions(item, index) {
 }
 
 function overlayLayoutSavedValue(item) {
-  return overlayLayoutState.kind === 'slideshow' ? pipelineSlideshow.layout : item && item.layout;
+  return overlayLayoutState.kind === 'slideshow' ? (overlayLayoutState.scene?.slideshow || pipelineSlideshow).layout : item && item.layout;
 }
 
 function activeOverlayLayoutItem() {
@@ -6455,6 +6720,7 @@ function setOverlayLayoutStatus(message) {
 }
 
 function refreshOverlayLayoutGeometry() {
+  if(sourceEdit)return;
   const canvas = $('#overlayLayoutCanvas');
   // The dialog scales during its opening animation. Use its untransformed size.
   const rect = { width: canvas.clientWidth, height: canvas.clientHeight };
@@ -6470,6 +6736,14 @@ function refreshOverlayLayoutGeometry() {
       ? overlayLayoutState.draftLayout
       : normalizeEditorLayout(saved, dimensions, saved ? 'editable' : 'legacy');
     Object.assign(layer.style, layoutToCss(layout, rect));
+    cropHandles(layer,overlayLayoutState.kind==='slideshow' ? (overlayLayoutState.scene?.slideshow||pipelineSlideshow) : item,active);
+    if(item.browser && !layer.webTimer){
+      webCommand('connect',item).catch(e=>setOverlayLayoutStatus(e.message));
+      layer.webTimer=setInterval(()=>{
+        if(!layer.isConnected||!$('#overlayLayoutDialog').open)return clearInterval(layer.webTimer);
+        layer.querySelector('img').src=item.url+'?v='+Date.now();
+      },250);
+    }
     const handle = layer.querySelector('.overlay-layout-resize-handle');
     if (handle) {
       // Keep the resize handle accessible for tall logos and cropped layers.
@@ -6485,6 +6759,7 @@ function refreshOverlayLayoutGeometry() {
 }
 
 function renderOverlayLayoutPicker() {
+  if(overlayLayoutState.scene) return scenePicker(overlayLayoutState.scene);
   const picker = $('#overlayLayoutLayerPicker');
   const items = overlayLayoutItems();
   if (overlayLayoutState.kind === 'slideshow') {
@@ -6552,13 +6827,14 @@ function renderOverlayLayoutLayers() {
 }
 
 function renderOverlayLayoutEditor() {
-  const kindLabel = overlayLayoutState.scene ? '场景水印' : overlayLayoutState.kind === 'watermark' ? '画面水印' : '幻灯片';
+  const kindLabel = overlayLayoutState.scene ? '场景叠加' : overlayLayoutState.kind === 'watermark' ? '画面水印' : '幻灯片';
   $('#overlayLayoutTitle').textContent = `${kindLabel}布局预览`;
   $('#overlayLayoutAdjustBtn').textContent = overlayLayoutState.editing ? '保存' : '调节';
   $('#overlayLayoutAdjustBtn').disabled = !activeOverlayLayoutItem();
   $('#overlayLayoutCanvas').classList.toggle('editing', overlayLayoutState.editing);
   renderOverlayLayoutPicker();
   renderOverlayLayoutLayers();
+  showOtherLayers();
 }
 
 function clearOverlayLayoutPreviewPoll() {
@@ -6574,9 +6850,9 @@ function clearOverlayLayoutSlideshowTimer() {
 function scheduleOverlayLayoutSlideshow() {
   clearOverlayLayoutSlideshowTimer();
   if (overlayLayoutState.kind !== 'slideshow' || !$('#overlayLayoutDialog').open) return;
-  const images = pipelineSlideshow.images || [];
+  const images = overlayLayoutItems();
   if (images.length < 2) return;
-  const intervalMs = Math.max(500, Number(pipelineSlideshow.intervalMs) || 2000);
+  const intervalMs = Math.max(500, Number((overlayLayoutState.scene?.slideshow || pipelineSlideshow).intervalMs) || 2000);
   overlayLayoutState.slideshowTimer = setTimeout(() => {
     if (overlayLayoutState.kind !== 'slideshow' || !$('#overlayLayoutDialog').open) return;
     overlayLayoutState.slideshowIndex = (overlayLayoutState.slideshowIndex + 1) % images.length;
@@ -6609,6 +6885,7 @@ async function pollOverlayLayoutPreview() {
 }
 
 function detachOverlayLayoutPreview() {
+  stopLayoutFeed();
   const id = overlayLayoutState.previewId;
   overlayLayoutState.previewId = '';
   overlayLayoutState.requestToken += 1;
@@ -6663,9 +6940,100 @@ function playOverlayScenePlaylist(scene, requestToken) {
   play(0);
 }
 
+let layoutFeed;
+function stopLayoutFeed(){
+  layoutFeed?.abort();
+  layoutFeed=null;
+}
+async function connectLayoutFeed(request,token){
+  stopLayoutFeed();
+  const control=new AbortController();
+  layoutFeed=control;
+  const current=()=>!control.signal.aborted && token===overlayLayoutState.requestToken && $('#overlayLayoutDialog').open;
+  const img=$('#overlayLayoutBackground');
+  const placeholder=$('#overlayLayoutEmpty');
+  let failures=0;
+  while(current()){
+    let id,timeout;
+    const attempt=new AbortController();
+    const cancel=()=>attempt.abort();
+    control.signal.addEventListener('abort',cancel,{once:true});
+    const arm=ms=>{
+      clearTimeout(timeout);
+      timeout=setTimeout(cancel,ms);
+    };
+    try{
+      const message=failures?'画面中断，正在重新连接…':'正在等待输入源首帧…';
+      placeholder.hidden=false;
+      placeholder.textContent=message;
+      setOverlayLayoutStatus(message);
+      arm(14000);
+      const preview=await api('/api/previews',{method:'POST',body:JSON.stringify({...request,format:'mjpeg',rawScene:true}),signal:attempt.signal});
+      id=preview.id;
+      if(!current())return;
+      const response=await fetch('/api/previews/'+encodeURIComponent(id)+'/stream?format=mjpeg&epoch='+Date.now(),{signal:attempt.signal,cache:'no-store'});
+      if(!response.ok||!response.body)throw Error('预览连接失败');
+      const reader=response.body.getReader();
+      let parts=[],bytes=0,last=-1,seen=false;
+      while(current()){
+        const {done,value}=await reader.read();
+        if(done)throw Error('预览已结束');
+        let start=0;
+        for(let i=0;i<value.length;i++){
+          const byte=value[i];
+          if(last===255 && byte===216 && !parts.length){
+            parts.push(new Uint8Array([255,216]));
+            start=i+1;
+          }
+          if(last===255 && byte===217 && parts.length){
+            parts.push(value.subarray(start,i+1));
+            const url=URL.createObjectURL(new Blob(parts,{type:'image/jpeg'}));
+            parts=[];bytes=0;
+            try{
+              const frame=new Image();
+              frame.src=url;
+              await frame.decode();
+              if(!current())return;
+              attempt.signal.throwIfAborted();
+              img.src=url;
+              await img.decode();
+              if(!current())return;
+              img.hidden=false;
+              placeholder.hidden=true;
+              if(!seen)setOverlayLayoutStatus('输入源画面已连接');
+              seen=true;
+              failures=0;
+              arm(8000);
+            }finally{URL.revokeObjectURL(url)}
+            start=i+1;
+          }
+          last=byte;
+        }
+        if(parts.length)parts.push(value.subarray(start));
+        bytes+=value.length-start;
+        if(bytes>12*1024*1024)throw Error('画面数据异常');
+      }
+    }catch(error){
+      if(!current())return;
+      failures++;
+      img.hidden=true;
+      placeholder.hidden=false;
+      placeholder.textContent='暂未收到画面，正在重连…';
+      setOverlayLayoutStatus(placeholder.textContent);
+    }finally{
+      clearTimeout(timeout);
+      control.signal.removeEventListener('abort',cancel);
+      attempt.abort();
+      if(id)await stopStudioPreviewSession(id);
+    }
+    if(current())await new Promise(resolve=>setTimeout(resolve,Math.min(5000,1000*failures)));
+  }
+}
+
 async function openOverlayLayoutEditor(kind, scene = null) {
-  const items = scene ? scene.watermarks : overlayItems(kind);
-  if (!items.length) return uiAlert(kind === 'watermark' ? '请先添加水印图片' : '请先添加幻灯片图片');
+  $('#overlayLayoutEmpty').textContent='正在连接输入源…';
+  const items = scene ? (kind === "slideshow" ? scene.slideshow.images : scene.watermarks) : overlayItems(kind);
+  if (!scene && !items.length) return uiAlert(kind === 'watermark' ? '请先添加水印图片' : '请先添加幻灯片图片');
   const dialog = $('#overlayLayoutDialog');
   overlayLayoutState.kind = kind;
   overlayLayoutState.scene = scene;
@@ -6683,6 +7051,9 @@ async function openOverlayLayoutEditor(kind, scene = null) {
   if (!dialog.open) dialog.showModal();
   renderOverlayLayoutEditor();
 
+  scheduleOverlayLayoutSlideshow();
+  if(sourceEdit)sourceControls();else drawSourceLayout();
+  if(!sourceEdit && scene && (scene.watermarks.length || scene.slideshow.images.length)) chooseLayer(scene.watermarks.length?'watermark':'slideshow',0);
   const form = scene ? null : $('#pipelineForm');
   const draft = scene ? scenePayloadFromEditor() : null;
   const validationError = draft ? sceneInputError(draft, { preview: true })
@@ -6692,27 +7063,14 @@ async function openOverlayLayoutEditor(kind, scene = null) {
     return;
   }
   if (draft?.sourceType === 'playlist') return playOverlayScenePlaylist(draft, requestToken);
-  try {
-    const preview = await api('/api/previews', {
-      method: 'POST',
-      body: JSON.stringify(draft ? { input: sceneInput(draft) } : buildPreviewRequest(form)),
-    });
-    if (requestToken !== overlayLayoutState.requestToken || !dialog.open) {
-      await api(`/api/previews/${encodeURIComponent(preview.id)}/stop`, { method: 'POST', body: '{}' }).catch(() => {});
-      return;
-    }
-    overlayLayoutState.previewId = preview.id;
-    $('#overlayLayoutBackground').src = `/api/previews/${encodeURIComponent(preview.id)}/stream?format=mjpeg&epoch=${Date.now()}`;
-    setOverlayLayoutStatus(previewStatusMessage(preview));
-    scheduleOverlayLayoutPreviewPoll();
-    scheduleOverlayLayoutSlideshow();
-  } catch (error) {
-    if (requestToken !== overlayLayoutState.requestToken || !dialog.open) return;
-    setOverlayLayoutStatus(`${error.message}；仍可调节画面布局`);
-  }
+  void connectLayoutFeed(draft ? {input:sceneInput(draft)} : buildPreviewRequest(form), requestToken);
 }
 
 function toggleOverlayLayoutAdjustment() {
+  if(sourceEdit){
+    void saveSourcePosition();
+    return;
+  }
   const item = activeOverlayLayoutItem();
   if (!item) return;
   if (!overlayLayoutState.editing) {
@@ -6734,10 +7092,11 @@ function toggleOverlayLayoutAdjustment() {
     overlayLayoutState.selectedIndex,
     overlayLayoutState.draftLayout,
     scene ? scene.watermarks : pipelineWatermarks,
-    scene ? {} : pipelineSlideshow,
+    scene ? scene.slideshow : pipelineSlideshow,
   );
   if (scene) {
     scene.watermarks = committed.watermarks;
+    if (overlayLayoutState.kind === 'slideshow') scene.slideshow = committed.slideshow;
     renderSceneWatermarks();
   } else {
     pipelineWatermarks = committed.watermarks;
@@ -6798,6 +7157,8 @@ function bindOverlayLayoutPointerEvents() {
 }
 
 function handleOverlayLayoutKeydown(event) {
+  if(sourceEdit)return;
+  if (contentBox.open) return;
   if (!overlayLayoutState.editing || !overlayLayoutState.draftLayout) return;
   const directions = {
     ArrowUp: [0, -1],
@@ -7912,9 +8273,13 @@ async function toggleDestination(id, enabled) {
   await loadState();
 }
 
-function editDestination(id) {
+async function editDestination(id) {
   const destination = (state.destinations || []).find(item => item.id === id);
   if (!destination) return uiAlert('未找到输出目标');
+  const inUse = state.monitor?.outputs?.some(o => o.destinationId === id && pipelineStatusIsActive(o.status)) ||
+    (destination.enabled !== false && state.pipelines?.some(p =>
+      p.destinationIds?.includes(id) && pipelineStatusIsActive(pipelineRuntimeStatus(p))));
+  if (inUse && !await uiConfirm('该路正在使用中，是否继续编辑？', '编辑推流目标', false, '继续编辑')) return;
   editingDestinationId = id;
   const form = $('#destinationForm');
   setControlValue(form, 'name', destination.name || '');
@@ -7927,9 +8292,15 @@ function editDestination(id) {
   setEntityFormVisible('#destinationForm', true);
 }
 
-function editRoom(id) {
+async function editRoom(id) {
   const room = (state.rooms || []).find(item => item.id === id);
   if (!room) return uiAlert('未找到本地直播间');
+  const inUse = room.status === 'live' || state.pipelines?.some(p => {
+    if (!pipelineStatusIsActive(pipelineRuntimeStatus(p))) return false;
+    const sceneId = state.programs?.[p.id]?.sceneId || p.input?.sceneId;
+    return sceneId ? findScene(sceneId)?.roomId === id : p.input?.type === 'room' && p.input.roomId === id;
+  });
+  if (inUse && !await uiConfirm('该路正在使用中，是否继续编辑？', '编辑本地直播间', false, '继续编辑')) return;
   editingRoomId = id;
   const form = $('#roomForm');
   setControlValue(form, 'name', room.name || '');
@@ -8264,6 +8635,348 @@ $('#confirmMediaSelectionBtn').addEventListener('click', confirmMediaSelection);
 $('#uploadMediaBtn').addEventListener('click', uploadMediaFiles);
 $('#cancelMediaUploadBtn').addEventListener('click', cancelMediaUpload);
 $('#mediaUploadInput').addEventListener('change', renderMediaUploadSelection);
+
+const contentBox = document.createElement('dialog');
+contentBox.id='layerContent';
+contentBox.innerHTML='<header><strong></strong><button type="button" aria-label="关闭">×</button></header>';
+document.body.append(contentBox);
+const panel=$('#layers');
+const sections=[...panel.children].filter(el=>el.tagName==='DETAILS');
+const launch=document.createElement('button');
+launch.type='button';
+launch.id='launchLayers';
+launch.innerHTML='<b>场景叠加</b>';
+launch.append($('#layerCount'));
+panel.before(launch);
+panel.hidden=true;
+sections.forEach(section=>{
+  section.open=true;
+  section.querySelector('summary').hidden=true;
+  contentBox.append(section);
+});
+contentBox.querySelector('button').onclick=()=>contentBox.close();
+launch.onclick=()=>openOverlayLayoutEditor('watermark',sceneDraft);
+const fonts=document.createElement('select');
+fonts.id='face';
+for (const [name,value] of Object.entries({'微软雅黑':'Microsoft YaHei','黑体':'SimHei','宋体':'SimSun','楷体':'KaiTi','仿宋':'FangSong','等线':'DengXian','思源黑体':'Source Han Sans SC','Arial':'Arial','Georgia':'Georgia','Consolas':'Consolas'})) fonts.add(new Option(name,value));
+$('#face').replaceWith(fonts);
+const opacity=$('#alphaPaper');
+opacity.type='range';
+opacity.parentElement.firstChild.textContent='背景不透明度';
+const percent=document.createElement('output');
+opacity.before(percent);
+const textPane=sections[1];
+const textList=document.createElement('aside');
+textList.id='textLibrary';
+const textBody=document.createElement('div');
+textBody.id='textBody';
+while(textPane.firstChild) textBody.append(textPane.firstChild);
+textPane.append(textBody.querySelector('summary'));
+const desk=document.createElement('div');
+desk.id='textDesk';
+desk.append(textList,textBody);
+textPane.append(desk);
+const textRange=$('#alphaText');
+textRange.type='range';
+textRange.before(document.createElement('output'));
+textRange.parentElement.firstChild.textContent='文字不透明度';
+$('#clearText').textContent='清空内容';
+function selectText(item) {
+  if(item?.letter && ![...fonts.options].some(o=>o.value===item.letter.face)) fonts.add(new Option(item.letter.face,item.letter.face));
+  editLetter(item);
+  textPane.open=true;
+  $('#putText').textContent=item?'更新当前文本':'创建文本';
+  textList.replaceChildren();
+  const assets=sceneDraft.watermarks.filter(x=>x.letter);
+  const title=document.createElement('strong');
+  title.textContent='文本素材 · '+assets.length;
+  textList.append(title);
+  function action(label,click,active=false) {
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.title=btn.textContent=label;
+    btn.onclick=click;
+    btn.classList.toggle('chosen',active);
+    textList.append(btn);
+    return btn;
+  }
+  action('＋ 新建文本',()=>selectText(null),!item);
+  assets.forEach((asset,index)=>action(String(index+1).padStart(2,'0')+'   '+asset.letter.caption,()=>selectText(asset),asset===item));
+  if(item) action('删除当前文本',async()=>{
+    if(!await uiConfirm('从当前场景移除这条文本？'))return;
+    const index=sceneDraft.watermarks.indexOf(item);
+    if(index<0)return;
+    sceneDraft.watermarks.splice(index,1);
+    renderSceneWatermarks();
+    selectText(sceneDraft.watermarks.find(x=>x.letter));
+  }).className='removeText';
+}
+function editContent(group,item) {
+  const index=sceneDraft.watermarks.indexOf(item);
+  if(overlayLayoutState.editing) toggleOverlayLayoutAdjustment();
+  sections.forEach((section,i)=>section.hidden=i!==group);
+  contentBox.classList.toggle('textMode',group===1);
+  contentBox.querySelector('strong').textContent=['图片幻灯片','文本编辑','图片水印'][group];
+  if(group===1)selectText(sceneDraft.watermarks[index] || sceneDraft.watermarks.find(x=>x.letter));
+  sections[group].open=true;
+  contentBox.showModal();
+}
+function chooseLayer(kind,index) {
+  const st=overlayLayoutState;
+  if(st.editing && st.draftLayout) {
+    const value=serializeOverlayLayout(st.draftLayout);
+    if(st.kind==='slideshow') st.scene.slideshow.layout=value;
+    else if(st.scene.watermarks[st.selectedIndex]) st.scene.watermarks[st.selectedIndex].layout=value;
+  }
+  st.kind=kind;
+  st.selectedIndex=index;
+  st.editing=false;
+  st.draftLayout=null;
+  st.slideshowIndex=0;
+  if(activeOverlayLayoutItem()) toggleOverlayLayoutAdjustment();
+  else renderOverlayLayoutEditor();
+  scheduleOverlayLayoutSlideshow();
+}
+function webCommand(action,item,params={}) {
+  return api('/api/browser-source',{method:'POST',body:JSON.stringify({action,id:item?.id,...params})});
+}
+async function webPanel(item,interactive=false){
+  const dialog=document.createElement('dialog');
+  dialog.className='sourceWindow';
+  dialog.innerHTML='<header><b></b><button type="button">关闭</button></header>';
+  dialog.querySelector('b').textContent=interactive?'数据源交互':'网页数据源';
+  dialog.querySelector('button').onclick=()=>dialog.close();
+  document.body.append(dialog);
+  dialog.showModal();
+  dialog.onclose=()=>dialog.remove();
+  if(!interactive){
+    const form=document.createElement('form');
+    form.innerHTML='<label>网页地址<input type="url" name="url" required placeholder="https://"></label><details><summary>高级设置</summary><div class="compact-grid"><label>宽度<input type="number" name="width" min="32" max="1920" value="800" required></label><label>高度<input type="number" name="height" min="32" value="600" required></label><label>帧率<input type="number" name="fps" min="1" max="8" value="5" required></label></div></details><button class="primary">打开网页</button><p role="status"></p>';
+    dialog.append(form);
+    for(const [k,v] of Object.entries(item?.browser||{}))if(form.elements[k])form.elements[k].value=v;
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      const btn=form.querySelector('button');
+      btn.disabled=true;
+      form.querySelector('p').textContent='正在打开网页…';
+      const scene=sceneDraft;
+      try{
+        if(overlayLayoutState.editing)toggleOverlayLayoutAdjustment();
+        const result=await webCommand('create',null,Object.fromEntries(new FormData(form)));
+        if(scene!==sceneDraft||!dialog.open)return;
+        const index=item?scene.watermarks.findIndex(x=>x.id===item.id):scene.watermarks.length;
+        if(index<0)return;
+        if(item)Object.assign(result,{layout:item.layout,crop:item.crop});
+        scene.watermarks[index]=result;
+        renderSceneWatermarks();
+        chooseLayer('watermark',index);
+        dialog.close();
+      }catch(err){form.querySelector('p').textContent=err.message}
+      finally{btn.disabled=false}
+    };
+    return;
+  }
+  const img=new Image();
+  img.tabIndex=0;
+  img.draggable=false;
+  const note=document.createElement('p');
+  note.textContent='连接中…';
+  dialog.append(img,note);
+  const send=(action,data)=>webCommand(action,item,data).catch(e=>note.textContent=e.message);
+  try{await webCommand('connect',item)}catch(e){note.textContent=e.message;return}
+  note.textContent='点击画面后可以输入文字或滚动网页';
+  const timer=setInterval(()=>{if(!dialog.open)return clearInterval(timer);img.src=item.url+'?v='+Date.now()},180);
+  img.onclick=e=>{img.focus();send('click',{x:e.offsetX*img.naturalWidth/img.clientWidth,y:e.offsetY*img.naturalHeight/img.clientHeight})};
+  img.onwheel=e=>{e.preventDefault();send('wheel',{delta:e.deltaY})};
+  img.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape')return;e.preventDefault();if(e.key.length===1)send('text',{text:e.key});else send('key',{key:e.key})};
+  const input=document.createElement('input');
+  input.placeholder='输入中文或粘贴文本后按回车发送';
+  input.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'){send('text',{text:input.value});input.value=''}};
+  dialog.append(input);
+}
+function browserRows(root,scene,liveOnly=false){
+  const group=document.createElement('section');
+  const button=(name,fn)=>{
+    const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=fn;group.append(b);
+  };
+  if(!liveOnly)button('＋ 数据源',()=>webPanel());
+  scene.watermarks.forEach((item,i)=>{
+    if(!item.browser)return;
+    if(!liveOnly){
+      button(item.name,()=>chooseLayer('watermark',i));
+      button('编辑网址',()=>webPanel(item));
+    }
+    button(liveOnly?'交互 · '+item.name:'交互',()=>webPanel(item,true));
+    if(!liveOnly)button('移除',async()=>{
+      if(!await uiConfirm('移除此网页数据源？'))return;
+      const pos=scene.watermarks.findIndex(x=>x.id===item.id);
+      if(pos<0)return;
+      scene.watermarks.splice(pos,1);
+      overlayLayoutState.editing=false;
+      renderSceneWatermarks();
+      chooseLayer('watermark',0);
+    });
+  });
+  root.append(group);
+}
+function cropStyle(c={}){
+  return 'inset('+['top','right','bottom','left'].map(k=>(c[k]||0)*100+'%').join(' ')+')';
+}
+function cropHandles(layer,target,active){
+  const img=layer.querySelector('img');
+  const c=target.crop||{};
+  img.style.clipPath=cropStyle(c);
+  if(!active||!overlayLayoutState.scene||!overlayLayoutState.editing)return;
+  for(const [edge,opposite] of [['top','bottom'],['bottom','top'],['left','right'],['right','left']]){
+    let h=layer.querySelector('.cut-'+edge);
+    const horizontal=edge==='left'||edge==='right';
+    if(!h){
+      h=document.createElement('span');
+      h.className='cut cut-'+edge;
+      layer.append(h);
+      h.onpointerdown=e=>{
+        e.preventDefault();e.stopPropagation();
+        h.setPointerCapture(e.pointerId);
+        const box=layer.getBoundingClientRect();
+        const crop=target.crop ||= {};
+        h.onpointermove=m=>{
+          const v=horizontal?(m.clientX-box.left)/box.width:(m.clientY-box.top)/box.height;
+          crop[edge]=Math.min(.97-(crop[opposite]||0),Math.max(0,['right','bottom'].includes(edge)?1-v:v));
+          h.style[edge]=crop[edge]*100+'%';
+          img.style.clipPath=cropStyle(crop);
+        };
+        h.onlostpointercapture=()=>{h.onpointermove=null};
+      };
+      h.ondblclick=()=>{target.crop={};refreshOverlayLayoutGeometry()};
+    }
+    h.style[edge]=(c[edge]||0)*100+'%';
+  }
+}
+
+function scenePicker(scene) {
+  const root=$('#overlayLayoutLayerPicker');
+  root.replaceChildren();
+  for(const [group,title] of [[2,'图片水印'],[0,'图片幻灯片'],[1,'文本']]){
+    const block=document.createElement('section');
+    const head=document.createElement('header');
+    head.innerHTML='<b>'+title+'</b><button type="button">编辑</button>';
+    const entries=group===0 ? (scene.slideshow.images.length ? [scene.slideshow.images[0]]:[]) : scene.watermarks.filter(x=>!x.browser && Boolean(x.letter)===(group===1));
+    head.lastChild.onclick=()=>editContent(group,group===1 ? (entries.find(x=>x===activeOverlayLayoutItem())||entries[0]):null);
+    block.append(head);
+    for(const item of entries) {
+      const row=document.createElement('button');
+      row.type='button';
+      row.className='layerChoice';
+      row.classList.toggle('picked',item===activeOverlayLayoutItem());
+      row.innerHTML='<img alt=""><span></span>';
+      row.firstChild.src=item.url;
+      row.lastChild.textContent=group===0 ? scene.slideshow.images.length+' 张 · '+scene.slideshow.intervalMs/1000+' 秒' : item.name;
+      if(item.letter) row.lastChild.textContent=item.letter.caption;
+      row.title=row.lastChild.textContent;
+      row.onclick=()=>chooseLayer(group===0?'slideshow':'watermark',group===0?0:scene.watermarks.indexOf(item));
+      block.append(row);
+    }
+    root.append(block);
+  }
+  browserRows(root,scene);
+}
+let otherTimer;
+function showOtherLayers(){
+  clearInterval(otherTimer);
+  const st=overlayLayoutState, scene=st.scene;
+  document.querySelector('#otherLayers')?.remove();
+  if(!scene)return;
+  const other=document.createElement('div');
+  other.id='otherLayers';
+  const front=$('#overlayLayoutLayers');
+  const slides=scene.slideshow;
+  if(st.kind==='slideshow')front.before(other);
+  else front.after(other);
+  const add=(item,layout)=>{
+    const img=new Image();
+    img.onload=()=>{
+      const l=normalizeEditorLayout(layout,{width:img.naturalWidth,height:img.naturalHeight});
+      img.style.cssText='position:absolute;left:'+l.x/19.2+'%;top:'+l.y/10.8+'%;width:'+l.width/19.2+'%;height:auto';
+    };
+    img.style.clipPath=cropStyle(item.crop||(!item.letter && st.kind==='watermark'?slides.crop:null)||{});
+    img.src=item.url;
+    other.append(img);
+    return img;
+  };
+  if(st.kind==='slideshow')scene.watermarks.forEach(x=>add(x,x.layout));
+  else if(slides.images.length){
+    const img=add(slides.images[0],slides.layout||{x:0,y:0,width:1920});
+    let i=0;
+    if(slides.images.length>1)otherTimer=setInterval(()=>{i=(i+1)%slides.images.length;img.src=slides.images[i].url},slides.intervalMs);
+  }
+}
+contentBox.addEventListener('close',()=>{
+  if(!overlayLayoutState.scene)return;
+  sections.forEach(s=>s.open=true);
+  renderSceneWatermarks();
+  const st=overlayLayoutState;
+  st.editing=false;
+  st.draftLayout=null;
+  const slide=!sections[0].hidden && sceneDraft.slideshow.images.length;
+  const pick=!sections[1].hidden && sceneDraft.watermarks.includes(editingLetter) ? sceneDraft.watermarks.indexOf(editingLetter) : sceneDraft.watermarks.findLastIndex(x=>!!x.letter===!sections[1].hidden);
+  chooseLayer(slide?'slideshow':'watermark',Math.max(0,pick));
+});
+$('#overlayLayoutDialog').addEventListener('close',()=>{clearInterval(otherTimer);document.querySelector('#otherLayers')?.remove()});
+
+$('#letterOptions').oninput=()=>{
+  $('#putText').textContent=editingLetter?'更新当前文本':'创建文本';
+  drawLetter();
+};
+$('#clearText').onclick=()=>{ $('#caption').value=''; drawLetter(); $('#caption').focus(); };
+$('#putText').onclick=async()=>{
+  const draft=sceneDraft, original=editingLetter;
+  const letter=drawLetter();
+  if(!letter.caption.trim()) return uiAlert('请输入文字');
+  if(!original && draft.watermarks.length>=20) return uiAlert('最多 20 个图片和文字图层');
+  $('#putText').disabled=true;
+  try {
+    const image=await api('/api/watermarks',{method:'POST',body:JSON.stringify({name:'文字.png',mimeType:'image/png',data:$('#letters').toDataURL()})});
+    if(draft!==sceneDraft || sceneLocked()) return;
+    const oldLayout=original?.layout;
+    const ratio=Number(letter.pt)/Math.max(1,Number(original?.letter?.pt)||Number(letter.pt));
+    const width=oldLayout ? Math.max(1,Math.min(1920,Math.round(oldLayout.width*ratio))) : Math.min(1800,$('#letters').width);
+    const layout={x:Math.min(oldLayout?.x??50,1920-width),y:oldLayout?.y??50,width};
+    const item={...image,crop:original?.crop,letter,name:'文字 · '+letter.caption.slice(0,20),layout};
+    const index=draft.watermarks.indexOf(original);
+    if(original && index<0)return uiAlert('当前文本已变更，请重新选择');
+    if(original) draft.watermarks[index]=item;
+    else draft.watermarks.push(item);
+    renderSceneWatermarks();
+    if(contentBox.open) {
+      overlayLayoutState.editing=false;
+      overlayLayoutState.draftLayout=null;
+      overlayLayoutState.kind='watermark';
+      overlayLayoutState.selectedIndex=draft.watermarks.indexOf(item);
+      overlayLayoutState.imageDimensions.set(overlayLayoutAssetKey(item,overlayLayoutState.selectedIndex),{width:$('#letters').width,height:$('#letters').height});
+      renderOverlayLayoutEditor();
+      selectText(item);
+      $('#putText').textContent='已更新 · 请保存场景';
+      showToast('已更新场景草稿，完成后请保存场景');
+    }
+  } catch(e){uiAlert(e.message);} finally {$('#putText').disabled=false;}
+};
+$('#slideDelay').oninput=e=>sceneDraft.slideshow.intervalMs=Number(e.target.value);
+$('#placeSlides').onclick=()=>openOverlayLayoutEditor('slideshow',sceneDraft);
+$('#addSlides').onclick=async()=>{
+  const draft=sceneDraft, files=[...$('#slideFiles').files];
+  if(!files.length || files.length+draft.slideshow.images.length>20) return uiAlert('请选择图片，最多 20 张');
+  $('#addSlides').disabled=true;
+  try {
+    for(const file of files) {
+      if(file.size>10485760) throw Error('单张图片不能超过 10 MiB');
+      const data=await readFileAsDataUrl(file);
+      const image=await api('/api/watermarks',{method:'POST',body:JSON.stringify({name:file.name,mimeType:file.type,data})});
+      if(draft!==sceneDraft) return;
+      draft.slideshow.images.push(image);
+    }
+    $('#slideFiles').value='';
+  } catch(e){uiAlert(e.message);} finally {$('#addSlides').disabled=false;renderSceneSlides();}
+};
 $('#uploadSceneWatermarkBtn').addEventListener('click', uploadSceneWatermarks);
 $('#previewSceneWatermarkBtn').addEventListener('click', () => openOverlayLayoutEditor('watermark', sceneDraft));
 $('#recordingForm').addEventListener('submit', event => {
@@ -8337,6 +9050,129 @@ $$('[data-process-sort]').forEach(button => button.addEventListener('click', () 
 
 $('#sceneForm').addEventListener('input', syncSceneDraft);
 $('#sceneForm').addEventListener('change', syncSceneDraft);
+async function saveSourcePosition(){
+  const draft=sceneDraft, layout=structuredClone(sourceEdit);
+  if(!selectedSceneId){
+    draft.sourceLayout=layout;
+    $('#overlayLayoutDialog').close();
+    showToast('已写入草稿，请保存新场景');
+    return;
+  }
+  const id=selectedSceneId;
+  const button=$('#overlayLayoutAdjustBtn');
+  button.disabled=true;
+  try{
+    const saved=await api('/api/scenes/'+encodeURIComponent(id),{
+      method:'PUT',body:JSON.stringify({sourceLayout:layout})
+    });
+    if(!saved.sourceLayout)throw Error('未能保存画面位置');
+    Object.assign(findScene(id),saved);
+    draft.sourceLayout=structuredClone(saved.sourceLayout);
+    if(sceneDraft===draft)$('#overlayLayoutDialog').close();
+    const affected=state.pipelines.filter(p=>p.input?.sceneId===id);
+    await Promise.all(affected.map(p=>releasePipelineCardMonitor(p.id)));
+    pumpPipelineCardMonitors();
+    showToast('画面调节已保存');
+  }catch(error){setOverlayLayoutStatus(error.message)}
+  finally{button.disabled=false}
+}
+let sourceEdit=null;
+function drawSourceLayout(){
+  const st=sourceEdit || overlayLayoutState.scene?.sourceLayout;
+  for(const el of [$('#overlayLayoutBackground'),$('#overlayLayoutVideo')]){
+    if(!st){el.removeAttribute('style');continue}
+    Object.assign(el.style,{left:st.x/19.2+'%',top:st.y/10.8+'%',width:st.width/19.2+'%',height:st.width/19.2+'%',clipPath:cropStyle(st.crop)});
+  }
+  if(!sourceEdit)return;
+  const frame=$('#sourceFrame');
+  Object.assign(frame.style,{left:st.x/19.2+'%',top:st.y/10.8+'%',width:st.width/19.2+'%',height:st.width/19.2+'%'});
+  for(const h of frame.querySelectorAll('[data-cut]'))h.style[h.dataset.cut]=(st.crop[h.dataset.cut]||0)*100+'%';
+  $('#overlayLayoutReadout').textContent=Math.round(st.width/19.2)+'% · X '+Math.round(st.x)+' · Y '+Math.round(st.y);
+}
+function sourceControls(){
+  const picker=$('#overlayLayoutLayerPicker');
+  picker.innerHTML='<div class="source-values"></div>';
+  const box=picker.firstChild;
+  const inputs=new Map();
+  function field(key,title,min,max,value,apply){
+    const row=document.createElement('div');
+    row.innerHTML='<span>'+title+'</span><div><input type="number" step="1"><small>%</small></div><input type="range" step="1">';
+    const [number,range]=row.querySelectorAll('input');
+    inputs.set(key,{number,range});
+    for(const input of [number,range]){
+      input.min=min;
+      input.max=max;
+      input.value=Math.round(value);
+      input.setAttribute('aria-label',title+'百分比');
+      input.oninput=()=>{
+        if(input.value==='')return;
+        const n=Math.min(max,Math.max(min,Math.round(input.valueAsNumber)));
+        range.value=n;
+        if(input===range)number.value=n;
+        apply(n);
+      };
+      input.onchange=()=>number.value=range.value;
+    }
+    number.onkeydown=e=>{
+      e.stopPropagation();
+      if(e.key==='Enter'){e.preventDefault();number.blur()}
+    };
+    box.append(row);
+    return range;
+  }
+  const slider=field('zoom','缩放',10,300,sourceEdit.width/19.2,n=>{
+    const w=n*19.2;
+    sourceEdit.x+=(sourceEdit.width-w)/2;
+    sourceEdit.y+=(sourceEdit.width-w)*9/32;
+    sourceEdit.width=w;
+    drawSourceLayout();
+  });
+  for(const [k,name] of Object.entries({top:'上',bottom:'下',left:'左',right:'右'})){
+    field(k,name+'裁切',0,95,(sourceEdit.crop[k]||0)*100,n=>cut(k,n/100));
+  }
+  function cut(k,v){
+    const opposite={left:'right',right:'left',top:'bottom',bottom:'top'}[k];
+    sourceEdit.crop[k]=Math.max(0,Math.min(.95-(sourceEdit.crop[opposite]||0),v));
+    const {range,number}=inputs.get(k);
+    range.value=Math.round(sourceEdit.crop[k]*100);
+    if(document.activeElement!==number || +number.value>+range.value)number.value=range.value;
+    drawSourceLayout();
+  }
+  box.insertAdjacentHTML('beforeend','<button type="button">恢复原始画面</button><small>拖动画面移动，拖动黄色边柄裁切</small>');
+  box.querySelector('button').onclick=()=>{sourceEdit={x:0,y:0,width:1920,crop:{}};sourceControls()};
+  const frame=document.createElement('div');
+  frame.id='sourceFrame';
+  frame.style.cssText='position:absolute;pointer-events:auto;touch-action:none;cursor:move;outline:2px solid #5387ff;z-index:15';
+  frame.className='overlay-layout-layer active editing';
+  frame.innerHTML=['top','bottom','left','right'].map(k=>'<span data-cut="'+k+'" class="cut cut-'+k+'"></span>').join('')+'<span class="overlay-layout-resize-handle"></span>';
+  $('#overlayLayoutLayers').replaceChildren(frame);
+  frame.onpointerdown=e=>{
+    e.stopPropagation();e.preventDefault();
+    frame.setPointerCapture(e.pointerId);
+    const a=structuredClone(sourceEdit),edge=e.target.dataset.cut,resize=e.target.classList.contains('overlay-layout-resize-handle');
+    const scale=1920/$('#overlayLayoutCanvas').getBoundingClientRect().width;
+    frame.onpointermove=m=>{
+      const dx=(m.clientX-e.clientX)*scale,dy=(m.clientY-e.clientY)*scale;
+      if(edge){
+        const delta={left:dx,right:-dx,top:dy*16/9,bottom:-dy*16/9}[edge];
+        cut(edge,(a.crop[edge]||0)+delta/a.width);
+      }else if(resize){
+        sourceEdit.width=Math.max(192,Math.min(5760,a.width+dx));slider.value=sourceEdit.width/19.2;inputs.get('zoom').number.value=slider.value;
+      }else{sourceEdit.x=a.x+dx;sourceEdit.y=a.y+dy}
+      drawSourceLayout();
+    };
+    frame.onlostpointercapture=()=>frame.onpointermove=null;
+  };
+  $('#overlayLayoutTitle').textContent='调节画面源';
+  $('#overlayLayoutAdjustBtn').disabled=false;
+  $('#overlayLayoutAdjustBtn').textContent='保存调节';
+  drawSourceLayout();
+}
+$('#adjustSource').onclick=()=>{
+  sourceEdit=structuredClone(sceneDraft.sourceLayout||{x:0,y:0,width:1920,crop:{}});
+  openOverlayLayoutEditor('watermark',sceneDraft);
+};
+$('#overlayLayoutDialog').addEventListener('close',()=>{sourceEdit=null;$('#sourceFrame')?.remove()});
 $('#previewSceneInputBtn').addEventListener('click', () => previewSceneInput());
 $('#captureBackend').addEventListener('change', updateCaptureBackendFields);
 $('#refreshCaptureDevicesBtn').addEventListener('click', async () => {
@@ -8832,6 +9668,11 @@ function startPolling() {
         const monitor = await api('/api/monitor?history=none');
         if (state) {
           state.monitor = mergeLiveMonitorSnapshot(state.monitor, monitor, monitorRangeSec);
+          for (const item of monitor.activePipelines || monitor.pipelines || []) {
+            if (Object.hasOwn(item, 'program')) (state.programs ||= {})[item.pipelineId || item.id] = item.program;
+          }
+          if (sceneDraft && Boolean($('#sceneForm')?.inert) !== sceneLocked()) renderSceneWorkspace();
+          else if (sceneDraft) syncSceneRailLocks();
           if (!$('#inputPreviewDialog').open) {
             renderMonitor(state.monitor);
             renderSummary();

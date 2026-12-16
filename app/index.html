@@ -376,8 +376,8 @@
                 <section class="pipeline-editor-section" data-pipeline-panel="processing" hidden>
                   <header><h3>画面处理</h3><p>设置无信号回退、静态水印和透明幻灯片。</p></header>
                   <fieldset class="watermark-section no-signal-section"><legend>无信号推送画面</legend><p class="form-help">输入中断时推送此图片；未选择时使用默认黑屏。</p><div class="watermark-controls"><label>本地图片<input id="noSignalImageFile" type="file" accept="image/png,image/jpeg,image/webp"></label><button id="uploadNoSignalImageBtn" type="button">选择图片</button></div><div class="overlay-list" id="noSignalImagePreview" aria-label="无信号推送画面"></div><p class="watermark-status" id="noSignalImageStatus" role="status" aria-live="polite"></p></fieldset>
-                  <fieldset class="watermark-section" id="watermarkSection"><legend>画面水印</legend><div class="overlay-section-head"><p class="form-help">按列表顺序叠加，最多 20 张。</p><button id="previewWatermarkBtn" type="button" disabled>预览</button></div><div class="watermark-controls"><label>本地图片<input id="watermarkFile" type="file" multiple accept="image/png,image/jpeg,image/webp"></label><button type="button" id="uploadWatermarkBtn">添加水印</button></div><div class="overlay-list" id="watermarkList" aria-label="水印层级列表"></div><p class="watermark-status" id="watermarkStatus" role="status" aria-live="polite"></p></fieldset>
-                  <fieldset class="watermark-section slideshow-section" id="slideshowSection"><legend>幻灯片放映</legend><div class="overlay-section-head"><p class="form-help">透明图片按顺序循环切换。</p><button id="previewSlideshowBtn" type="button" disabled>预览</button></div><div class="compact-grid"><label>播放间隔（ms）<input id="slideshowIntervalMs" name="slideshowIntervalMs" type="number" value="2000" min="500" max="60000" step="100"></label></div><div class="watermark-controls"><label>本地图片<input id="slideshowFile" type="file" multiple accept="image/png,image/jpeg,image/webp"></label><button type="button" id="uploadSlideshowBtn">添加图片</button></div><div class="overlay-list" id="slideshowList" aria-label="幻灯片播放顺序"></div><p class="watermark-status" id="slideshowStatus" role="status" aria-live="polite"></p></fieldset>
+<div hidden style="display:none">                  <fieldset class="watermark-section" id="watermarkSection"><legend>画面水印</legend><div class="overlay-section-head"><p class="form-help">按列表顺序叠加，最多 20 张。</p><button id="previewWatermarkBtn" type="button" disabled>预览</button></div><div class="watermark-controls"><label>本地图片<input id="watermarkFile" type="file" multiple accept="image/png,image/jpeg,image/webp"></label><button type="button" id="uploadWatermarkBtn">添加水印</button></div><div class="overlay-list" id="watermarkList" aria-label="水印层级列表"></div><p class="watermark-status" id="watermarkStatus" role="status" aria-live="polite"></p></fieldset>
+                  <fieldset class="watermark-section slideshow-section" id="slideshowSection"><legend>幻灯片放映</legend><div class="overlay-section-head"><p class="form-help">透明图片按顺序循环切换。</p><button id="previewSlideshowBtn" type="button" disabled>预览</button></div><div class="compact-grid"><label>播放间隔（ms）<input id="slideshowIntervalMs" name="slideshowIntervalMs" type="number" value="2000" min="500" max="60000" step="100"></label></div><div class="watermark-controls"><label>本地图片<input id="slideshowFile" type="file" multiple accept="image/png,image/jpeg,image/webp"></label><button type="button" id="uploadSlideshowBtn">添加图片</button></div><div class="overlay-list" id="slideshowList" aria-label="幻灯片播放顺序"></div><p class="watermark-status" id="slideshowStatus" role="status" aria-live="polite"></p></fieldset></div>
                 </section>
 
                 <section class="pipeline-editor-section" data-pipeline-panel="advanced" hidden>
@@ -496,14 +496,37 @@
                 <div class="scene-source-panel" id="sceneStreamFields" data-scene-source-panel="stream" hidden>
                   <label>流地址<input id="sceneStreamUrl" name="sceneStreamUrl" placeholder="rtmp://、rtmps://、srt:// 或 https://"></label>
                 </div>
-                <div class="input-preview-action"><button id="previewSceneInputBtn" type="button"><i data-lucide="monitor-play" aria-hidden="true"></i>预览输入源</button></div>
+                <div class="input-preview-action"><label style="display:inline-flex;align-items:center;gap:6px"><input id="sceneMute" type="checkbox">静音输出</label><button id="adjustSource" type="button">调节</button><button id="previewSceneInputBtn" type="button"><i data-lucide="monitor-play" aria-hidden="true"></i>预览输入源</button></div>
               </fieldset>
 
-              <fieldset class="scene-watermark-fieldset">
-                <legend>场景水印</legend>
+              <details id="layers" class="scene-watermark-fieldset">
+<summary style="cursor:pointer;padding:12px;font-weight:600">场景叠加　<small id="layerCount"></small></summary>
+<details><summary style="cursor:pointer;padding:10px">幻灯片水印</summary>
+<div class="watermark-controls"><label>播放间隔（毫秒）<input id="slideDelay" type="number" min="500" max="60000"></label>
+<label>选择图片<input type="file" multiple id="slideFiles" accept="image/png,image/jpeg,image/webp"></label>
+<button type="button" id="addSlides">添加图片</button><button type="button" id="placeSlides">预览与调节</button></div>
+<div class="overlay-list" id="slideRows"></div></details>
+<details><summary style="cursor:pointer;padding:10px">文字</summary>
+<div class="compact-grid" id="letterOptions">
+<label style="grid-column:1/-1">文字内容<textarea id="caption" rows="3" maxlength="500"></textarea></label>
+<label>字体<input id="face" value="Microsoft YaHei" list="faces"><datalist id="faces"><option>Microsoft YaHei</option><option>SimHei</option><option>SimSun</option><option>Arial</option></datalist></label>
+<label>字号<input type="number" min="12" max="300" id="pt" value="64"></label>
+<label>文字颜色<input type="color" id="ink" value="#ffffff"></label>
+<label>不透明度 %<input type="number" min="0" max="100" value="100" id="alphaText"></label>
+<label>背景颜色<input type="color" id="paper"></label>
+<label>背景不透明度 %<input type="number" min="0" max="100" value="0" id="alphaPaper"></label>
+<label>渐变终点<input type="color" id="secondInk" value="#51cfff"></label>
+<label><input type="checkbox" id="gradientText">渐变</label>
+<label><input type="checkbox" id="boldText">粗体</label>
+<label><input type="checkbox" id="verticalText">竖排</label>
+</div>
+<div style="background:#1b2130;padding:12px;text-align:center"><canvas id="letters" style="max-width:100%;max-height:160px"></canvas></div>
+<button type="button" id="putText">添加文字</button> <button type="button" id="clearText">清空</button>
+</details>
+<details open id="imageLayers"><summary style="cursor:pointer;padding:10px">画面水印与文字图层</summary>
                 <div class="overlay-section-head">
                   <p class="form-help">按列表顺序叠加，最多 20 张。</p>
-                  <button id="previewSceneWatermarkBtn" type="button" disabled><i data-lucide="monitor-play" aria-hidden="true"></i>预览</button>
+                  <button id="previewSceneWatermarkBtn" type="button" disabled><i data-lucide="monitor-play" aria-hidden="true"></i>预览与调节</button>
                 </div>
                 <div class="watermark-controls">
                   <label>本地图片<input id="sceneWatermarkFile" type="file" multiple accept="image/png,image/jpeg,image/webp"></label>
@@ -511,7 +534,7 @@
                 </div>
                 <div id="sceneWatermarkList" class="overlay-list" aria-label="场景水印层级"></div>
                 <p id="sceneWatermarkStatus" class="watermark-status" role="status" aria-live="polite"></p>
-              </fieldset>
+              </details></details>
 
               <div class="scene-editor-actions">
                 <button class="primary" id="saveSceneBtn" type="submit">保存场景</button>

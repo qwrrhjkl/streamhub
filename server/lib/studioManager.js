@@ -107,7 +107,21 @@ class StudioManager {
     }, 'scene');
   }
 
+  assertSceneWritable(id) {
+    const manager = this.processManager;
+    for (const [key, session] of manager?.sessions || []) {
+      if (['stopped', 'error'].includes(session.status)) continue;
+      const task = this.store.list('pipelines').find(p => p.id === key);
+      const program = manager.programState?.(key);
+      const liveId = program?.sceneId || (program?.kind === 'scene' ? '' : task?.input?.sceneId);
+      if (liveId === id) {
+        throw studioError('场景正在使用，仅可查看', 409);
+      }
+    }
+  }
+
   updateScene(id, payload) {
+    this.assertSceneWritable(id);
     const existing = this.requireScene(id);
     const state = this.store.getState();
     const normalized = normalizeScene(payload, state, existing);
@@ -126,6 +140,7 @@ class StudioManager {
   }
 
   removeScene(id) {
+    this.assertSceneWritable(id);
     this.requireScene(id);
     const task = this.store.list('pipelines').find(item => item.input?.type === 'scene' && item.input.sceneId === id);
     if (task) throw studioError(`场景已被分发任务“${task.name}”引用，请先更换任务场景`, 409);

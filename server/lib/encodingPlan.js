@@ -26,7 +26,7 @@ function visualProcessingActive(settings = {}) {
     ? settings.slideshow.images
     : [];
 
-  return watermarks.some(assetHasPath)
+  return Boolean(settings.video?.sourceLayout) || watermarks.some(assetHasPath)
     || assetHasPath(settings.watermark)
     || assetHasPath(settings.slideshow && settings.slideshow.preparedPath)
     || slideshowImages.some(assetHasPath);

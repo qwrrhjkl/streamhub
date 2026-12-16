@@ -94,6 +94,16 @@ function validateTaskInput(state, task, id = '') {
   if (task?.input?.type === 'scene' && !(state.scenes || []).some(scene => scene.id === task.input.sceneId)) {
     throw Object.assign(new Error('请选择已保存的场景'), { statusCode: 400 });
   }
+  for (const other of state.pipelines || []) {
+    if (other.id === id) continue;
+    const sameScene = task.input?.type === 'scene' && other.input?.type === 'scene'
+      && task.input.sceneId === other.input.sceneId;
+    const target = task.destinationIds?.find(key => other.destinationIds?.includes(key));
+    if (!sameScene && !target) continue;
+    const name = state.destinations?.find(d => d.id === target)?.name || target;
+    const resource = sameScene ? '画面场景' : '推流目标“' + name + '”';
+    throw Object.assign(new Error(resource + '已被分发任务“' + (other.name || other.id) + '”占用'), {statusCode:409});
+  }
   assertUniqueCaptureInput(state.pipelines, task, id, state);
 }
 
@@ -718,6 +728,9 @@ async function handleApi(req, res, url, {
     return json(res, 200, await studio.stopRecording(decodeURIComponent(parts[1]), { replay: body.replay === true }));
   }
 
+  if (url.pathname === '/api/browser-source' && req.method === 'POST') {
+    return json(res,200,await require('./lib/browserSource').control(rootDir,await readBody(req)));
+  }
   if (url.pathname === '/api/watermarks' && req.method === 'POST') {
     const watermark = saveWatermark(rootDir, await readBody(req, 16 * 1024 * 1024));
     return json(res, 201, watermark);
@@ -920,6 +933,27 @@ async function handleApi(req, res, url, {
 function createServer(options = {}) {
   const rootDir = options.rootDir || ROOT;
   const store = options.store || new StreamHubStore(rootDir);
+  if (!options.store) {
+    const legacy = store.getState();
+    let moved = false;
+    for (const task of legacy.pipelines || []) {
+      const scene = legacy.scenes?.find(s => s.id === task.input?.sceneId);
+      const settings = task.settings;
+      if (!scene || !settings) continue;
+      if (settings.slideshow?.images?.length && !scene.slideshow?.images?.length) {
+        scene.slideshow = {...settings.slideshow};
+        delete scene.slideshow.preparedPath;
+        settings.slideshow = {images:[],intervalMs:2000,transitionMs:0};
+        moved = true;
+      }
+      if (settings.watermarks?.length && (scene.watermarks || []).length + settings.watermarks.length <= 20) {
+        scene.watermarks = [...(scene.watermarks || []), ...settings.watermarks];
+        settings.watermarks = [];
+        moved = true;
+      }
+    }
+    if (moved) store.save(legacy);
+  }
   const manager = options.manager || new ProcessManager({ rootDir, store });
   const probeEncoders = createEncoderCapabilityProbe(manager.mediaBinaries, {
     nvencEnabled: process.env.STREAMHUB_NVENC_ENABLED !== '0',
