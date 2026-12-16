@@ -332,8 +332,12 @@ class PreviewManager {
     const scene = !programPreview && request.input?.type === 'scene' && !request.rawScene
       ? state.scenes?.find(item => item.id === request.input.sceneId) : null;
     const web = scene?.watermarks?.filter(item => item.browser) || [];
-    if ((web.length || scene?.sourceLayout) && !reusable) {
-      previewOptions.sceneLayers = {watermarks: scene.watermarks,video:{sourceLayout:scene.sourceLayout}};
+    const hasLayers = scene?.watermarks?.length || scene?.slideshow?.images?.length || scene?.sourceLayout;
+    if (hasLayers && !reusable) {
+      previewOptions.sceneLayers = require('./ffmpegBuilder').mergeSettings(require('./studioModel').effectiveSceneSettings({}, scene));
+      if (previewOptions.sceneLayers.slideshow?.images?.length > 1) {
+        this.processManager.prepareSceneSlides(previewOptions.sceneLayers, 'shared-relay', source);
+      }
       for (const item of web) {
         require('./browserSource').control(this.rootDir, {action:'connect',id:item.id})
           .catch(error => console.warn('网页预览连接失败',error.message));
@@ -346,7 +350,7 @@ class PreviewManager {
     const sourceFingerprintValue = programPreview
       ? `program:${pipelineId}:${String(programPreview.epoch || '')}`
       : sourceFingerprint(source);
-    const fingerprint = `${sourceFingerprintValue}:${(web.length || scene?.sourceLayout) ? scene.id + scene.updatedAt : ''}:preview:${previewOptions.format}:${previewOptions.audio ? 'audio' : 'no-audio'}:${previewOptions.monitor ? 'monitor' : 'full'}`;
+    const fingerprint = `${sourceFingerprintValue}:${hasLayers ? JSON.stringify([scene.id, scene.updatedAt, scene.watermarks, scene.slideshow, scene.sourceLayout]) : ''}:preview:${previewOptions.format}:${previewOptions.audio ? 'audio' : 'no-audio'}:${previewOptions.monitor ? 'monitor' : 'full'}`;
     // An MP4 client must receive its own moov before any moof/mdat fragments.
     const existing = Array.from(this.sessions.values()).find(session => session.fingerprint === fingerprint
       && session.format !== 'mp4' && Boolean(session.captureKey) === Boolean(captureKey));

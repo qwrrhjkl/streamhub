@@ -208,6 +208,10 @@ function normalizeDestinationTarget(protocol, value) {
 
 function buildInputArgs(source, { forProbe = false } = {}) {
   if (!source) throw new Error('Source is required');
+  if(source.still && source.type==='file'){
+    if(forProbe)return ['-i',source.path];
+    return ['-re','-loop','1','-framerate','30','-i',source.path,'-re','-f','lavfi','-i','anullsrc=r=48000:cl=stereo'];
+  }
   if (source.type === 'fallback') {
     const settings = mergeSettings(source.settings);
     const channels = settings.audio.channels === 'mono' ? 'mono' : 'stereo';
@@ -401,6 +405,7 @@ function resolvePipelineSource(pipeline, state = {}, options = {}) {
 }
 
 function sourceInputLayout(source) {
+  if(source?.still)return {audioInputIndex:1,firstVisualInputIndex:2};
   if (source && source.type === 'fallback') {
     return { audioInputIndex: 1, firstVisualInputIndex: 2 };
   }
@@ -1009,7 +1014,7 @@ function previewOutputArgs({ audioInputIndex = 0, audio = false, format = 'mpjpe
 }
 
 function buildDirectPreviewArgs(source, options = {}) {
-  if (options.sceneLayers?.watermarks?.length || options.sceneLayers?.video?.sourceLayout) {
+  if (options.sceneLayers?.watermarks?.length || options.sceneLayers?.slideshow?.images?.length || options.sceneLayers?.video?.sourceLayout) {
     const plan = visualOverlayPlan(options.sceneLayers, source);
     const out = previewOutputArgs({...options, audioInputIndex:sourceInputLayout(source).audioInputIndex});
     const vf = out.indexOf('-vf');

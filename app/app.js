@@ -1269,7 +1269,7 @@ function show(view) {
   if ($('#topbarPageKicker')) $('#topbarPageKicker').textContent = meta.kicker;
   if ($('#consoleApp')) $('#consoleApp').dataset.currentView = view;
   if (view === 'scenes' && sceneDraft?.sourceType === 'capture') updateCaptureBackendFields();
-  if (!['dashboard', 'distribution'].includes(view)) releaseAllPipelineCardMonitors();
+  // Keep existing monitor readers across internal navigation.
   else requestAnimationFrame(syncPipelineCardMonitors);
   if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -2063,6 +2063,7 @@ function validatePipelineInput(values, currentState = state || {}, currentPipeli
   if (inputType === 'scene') {
     const scene = (currentState.scenes || []).find(item => item.id === get('sceneId'));
     if (!scene) return '请选择有效的画面场景';
+    if (scene.sourceType === 'image') return sceneInputError(scene);
     return validatePipelineInput(pipelineInputValues({ input: sceneInput(scene) }), currentState, currentPipelineId);
   }
   if (inputType === 'capture') {
@@ -2893,6 +2894,7 @@ function cloneSceneDraft(scene) {
     playlist: Array.isArray(scene.playlist) ? [...scene.playlist] : [],
     stream: { url: String(scene.stream && scene.stream.url || '') },
     mute: scene.mute === true,
+    image: scene.image || null,
     sourceLayout: structuredClone(scene.sourceLayout||null),
     slideshow: structuredClone(scene.slideshow || {images:[],intervalMs:2000,transitionMs:0}),
     watermarks: Array.isArray(scene.watermarks) ? scene.watermarks.map(item => ({ ...item })) : [],
@@ -2944,6 +2946,7 @@ function renderStudioTabs() {
 }
 
 function sceneInput(scene, index = 0) {
+  if(scene.sourceType==='image')return {type:'image',imageId:scene.image?.id};
   if (scene.sourceType === 'stream') return { type: 'url', url: scene.stream?.url || '' };
   if (scene.sourceType === 'room') return { type: 'room', roomId: scene.roomId };
   if (scene.sourceType === 'capture') return { type: 'capture', capture: scene.capture };
@@ -2951,6 +2954,7 @@ function sceneInput(scene, index = 0) {
 }
 
 function sceneSourceLabel(scene) {
+  if(scene.sourceType==='image')return scene.image?.name || '图片';
   const input = sceneInput(scene);
   if (input.type === 'room') return (state.rooms || []).find(room => room.id === input.roomId)?.name || '直播间不存在';
   if (input.type === 'url') return '网络流';
@@ -2978,7 +2982,7 @@ function renderSceneRail() {
   $('#sceneRail').innerHTML = scenes.map((scene, idx) => {
     const active = scene.id === selectedSceneId;
     const sourceLabel = sceneSourceLabel(scene);
-    const typeLabel = { stream: '网络流', playlist: '视频列表', room: '本地直播间', capture: '采集卡' }[scene.sourceType];
+    const typeLabel = { image:'图片', stream: '网络流', playlist: '视频列表', room: '本地直播间', capture: '采集卡' }[scene.sourceType];
     const boundPipelines = pipelines.filter(p => p.input && p.input.type === 'scene' && p.input.sceneId === scene.id);
     const boundBadge = boundPipelines.length
       ? `<span class="scene-rail-bound">关联：${escapeHtml(boundPipelines.map(p => p.name).join(' / '))}</span>`
@@ -3001,6 +3005,10 @@ function renderSceneRail() {
 }
 
 function renderSceneSourceType() {
+  const still=sceneDraft.image;
+  $('#stillName').textContent=still?.name || 'PNG、JPEG 或 WebP，最大 10 MiB';
+  $('#stillThumb').hidden=!still;
+  if(still)$('#stillThumb').src=still.url;
   const type = sceneDraft.sourceType;
   $$('[data-scene-source-type]').forEach(button => {
     const active = button.dataset.sceneSourceType === type;
@@ -3425,6 +3433,7 @@ function scenePayloadFromEditor() {
 }
 
 function sceneInputError(scene, { preview = false } = {}) {
+  if(scene.sourceType==='image')return scene.image?.id?'':'请先选择图片';
   const input = sceneInput(scene);
   if (input.type === 'file' && !scene.playlist.length) return '请至少添加一个视频素材';
   if (input.type === 'url' && !/^(?:rtmps?|srt|https?):\/\//i.test(input.url)) {
@@ -3755,7 +3764,9 @@ function renderSwitcherSceneOptions() {
     const label = escapeHtml(scene.name + ' · ' + detail);
     return `<button type="button" data-switcher-id="${escapeHtml(scene.id)}" data-program="${onAir}" aria-pressed="${selected}"
       title="${label}" aria-label="${label}" ${onAir || reason || s.busy || !s.synced ? 'disabled' : ''}>
-      <strong>${escapeHtml(scene.name)}</strong><small>${status}</small></button>`;
+      <strong>${escapeHtml(scene.name)}${status === '占用'
+        ? '<span style="display:block;font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escapeHtml(reason.replace(/^占用\s*·\s*/, '')) + '</span>'
+        : ''}</strong><small>${status}</small></button>`;
   }).join('');
   if (buttons !== s.buttons) {
     s.buttons = buttons;
@@ -3857,6 +3868,7 @@ async function stopStudioPreviewSession(id) {
 }
 
 async function releaseScenePreviewSession() {
+  clearInterval(studioSwitcherState.videoTimer);
   studioSwitcherState.pvwFeed?.abort();
   const id = studioSwitcherState.previewSessionId;
   studioSwitcherState.previewSessionId = '';
@@ -3873,6 +3885,47 @@ function updateSwitcherPlaybackUi() {
   $('#switcherPreviewProgress').textContent = asset
     ? `${studioSwitcherState.previewIndex + 1}/${playlist.length} · ${asset.name}`
     : '等待视频素材';
+}
+
+function supervisePreview(video, s, asset) {
+  clearInterval(s.videoTimer);
+  s.manualPause = false;
+  let position = video.currentTime, advanced = Date.now(), tried = false;
+  const selection = s.selection;
+  const timer = s.videoTimer = setInterval(() => {
+    if (studioSwitcherState !== s || s.selection !== selection || video.dataset.assetId !== asset.id ||
+        !$('#studioSwitcherDialog').open) return clearInterval(timer);
+    if (s.manualPause || s.busy || video.ended || document.hidden) {
+      advanced = Date.now();
+      return;
+    }
+    if (video.currentTime !== position && !video.paused && !video.error) {
+      position = video.currentTime;
+      advanced = Date.now();
+      tried = false;
+      updateSwitcherPlaybackUi();
+      return;
+    }
+    if (Date.now() - advanced < 6000) return;
+    advanced = Date.now();
+    $('#switcherPreviewProgress').textContent = '预监停滞，正在恢复…';
+    if (tried || video.error) {
+      const resume = video.currentTime || position;
+      video.load();
+      if (resume > 0) video.currentTime = resume;
+    }
+    tried = true;
+    video.play().catch(() => {});
+  }, 1500);
+}
+
+function decodeSwitcherFrame(image, signal) {
+  return new Promise((resolve,reject)=>{
+    const abort=()=>reject(new Error('预监帧超时'));
+    if(signal.aborted)return abort();
+    signal.addEventListener('abort',abort,{once:true});
+    image.decode().then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));
+  });
 }
 
 async function playSwitcherVideoAt(index, { restart = false } = {}) {
@@ -3904,6 +3957,7 @@ async function playSwitcherVideoAt(index, { restart = false } = {}) {
   if (restart) {
     try { video.currentTime = 0; } catch {}
   }
+  supervisePreview(video,studioSwitcherState,asset);
   try { await video.play(); } catch {}
   if (video.dataset.assetId !== asset.id) return;
   studioSwitcherState.previewPlaying = !video.paused;
@@ -4007,11 +4061,11 @@ async function switchFeed(s,side,request){
             try{
               const frame=new Image();
               frame.src=url;
-              await frame.decode();
+              await decodeSwitcherFrame(frame,attempt.signal);
               if(!current())return;
               attempt.signal.throwIfAborted();
               img.src=url;
-              await img.decode();
+              await decodeSwitcherFrame(img,attempt.signal);
               if(!current())return;
               img.hidden=false;
               placeholder.hidden=true;
@@ -4110,6 +4164,7 @@ async function switchSceneToProgram() {
 }
 
 function detachStudioSwitcher() {
+  clearInterval(studioSwitcherState.videoTimer);
   studioSwitcherState.pvwFeed?.abort();
   studioSwitcherState.pgmFeed?.abort();
   clearInterval(switchSlideTimer);
@@ -5436,18 +5491,34 @@ async function pollPipelineCardMonitor(pipelineId, session) {
 
 function attachCardMonitor(pipelineId, session) {
   if (!session?.id) return;
-  const url = `/api/previews/${encodeURIComponent(session.id)}/stream?format=mjpeg&monitor=1`;
-  for (const image of pipelineCardMonitorElements(pipelineId).images) {
-    if (!image.closest('.view.active')) {
-      if (image.hasAttribute('src')) image.removeAttribute('src');
-    } else if (image.getAttribute('src') !== url) {
-      watchMonitorImage(image, () => pipelineCardMonitorState.sessions.get(pipelineId) === session &&
-        image.isConnected && image.closest('.view.active') && image.getAttribute('src') === url,
-        () => releasePipelineCardMonitor(pipelineId).finally(pumpPipelineCardMonitors));
-      image.src = url;
+  const current = () => pipelineCardMonitorState.sessions.get(pipelineId) === session;
+  function paint() {
+    if (!current()) return;
+    const image=session.reader;
+    if (image.naturalWidth && !document.hidden) {
+      const canvas=session.canvas;
+      canvas.width= Math.min(480,image.naturalWidth);
+      canvas.height=Math.max(1,Math.round(canvas.width*image.naturalHeight/image.naturalWidth));
+      canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+      session.frame=canvas.toDataURL('image/jpeg',0.84);
+    }
+    if(session.frame) for(const target of pipelineCardMonitorElements(pipelineId).images){
+      if(target.closest('.view.active') && target.getAttribute('src')!==session.frame) target.src=session.frame;
     }
   }
-  if (session.lastPreview) renderPipelineCardMonitor(pipelineId, session.lastPreview);
+  if(!session.reader){
+    const image=session.reader=new Image();
+    session.canvas=document.createElement('canvas');
+    const url='/api/previews/'+encodeURIComponent(session.id)+'/stream?format=mjpeg&monitor=1';
+    watchMonitorImage(image,current,()=>releasePipelineCardMonitor(pipelineId).finally(pumpPipelineCardMonitors));
+    image.addEventListener('load',paint,{once:true});
+    image.src=url;
+    session.paintTimer=setInterval(paint,1000);
+  }
+  if(session.frame)for(const target of pipelineCardMonitorElements(pipelineId).images){
+    if(target.closest('.view.active') && target.getAttribute('src')!==session.frame)target.src=session.frame;
+  }
+  if(session.lastPreview)renderPipelineCardMonitor(pipelineId,session.lastPreview);
 }
 
 function pipelineMonitorRequest(pipeline) {
@@ -5456,6 +5527,20 @@ function pipelineMonitorRequest(pipeline) {
   const request=createPipelineInputPreviewRequest(pipeline);
   if(pipeline.input?.type==='scene')request.sceneRevision=findScene(pipeline.input.sceneId)?.updatedAt;
   return request;
+}
+
+// Capture handoff is temporary. Retry only while this caller still owns the view.
+async function requestCapturePreview(url, options, current, attempts) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await api(url, options);
+    } catch (error) {
+      if (!/采集接口正在交接/.test(error.message) || attempt >= attempts || !current()) throw error;
+      const delay = Math.min(2200, 180 * 2 ** attempt) + Math.random() * 180;
+      await new Promise(resolve => setTimeout(resolve, delay));
+      if (!current()) throw error;
+    }
+  }
 }
 
 async function startPipelineCardMonitor(pipelineId) {
@@ -5467,10 +5552,10 @@ async function startPipelineCardMonitor(pipelineId) {
   pipelineCardMonitorState.sessions.set(pipelineId, session);
   renderPipelineCardMonitor(pipelineId, { state: 'connecting' });
   try {
-    const preview = await api('/api/previews?format=mjpeg', {
+    const preview = await requestCapturePreview('/api/previews?format=mjpeg', {
       method: 'POST',
       body: JSON.stringify({ ...request, format: 'mjpeg', monitor: true }),
-    });
+    }, () => pipelineCardMonitorState.sessions.get(pipelineId) === session, 12);
     if (pipelineCardMonitorState.sessions.get(pipelineId) !== session) {
       session.starting = false;
       await api(`/api/previews/${encodeURIComponent(preview.id)}/stop`, { method: 'POST', body: '{}' }).catch(() => {});
@@ -5499,6 +5584,9 @@ async function releasePipelineCardMonitor(pipelineId) {
   const session = pipelineCardMonitorState.sessions.get(pipelineId);
   if (!session) return;
   pipelineCardMonitorState.sessions.delete(pipelineId);
+  clearInterval(session.paintTimer);
+  session.reader?.cancelMonitor?.();
+  session.reader?.removeAttribute('src');
   clearPipelineCardMonitorPoll(session);
   const deadline = Date.now() + 5_000;
   while (session.starting && Date.now() < deadline) {
@@ -5525,41 +5613,28 @@ function pumpPipelineCardMonitors() {
   if ($('#studioSwitcherDialog')?.open || $('#inputPreviewDialog')?.open) return;
   const active = pipelineCardMonitorState.sessions.size;
   if (active >= pipelineCardMonitorState.maxActive) return;
-  const candidates = Array.from(pipelineCardMonitorState.visible).filter(id => !pipelineCardMonitorState.sessions.has(id));
+  const candidates = Array.from(pipelineCardMonitorState.visible).filter(id => !pipelineCardMonitorState.sessions.has(id) && !pipelineCardMonitorState.suspended.has(id));
   for (const id of candidates.slice(0, pipelineCardMonitorState.maxActive - active)) startPipelineCardMonitor(id);
 }
 
 function syncPipelineCardMonitors() {
   const frames = $$('.view.active [data-monitor-pipeline-id]');
-  const ids = new Set(frames.map(frame => frame.dataset.monitorPipelineId));
-  for (const [id, session] of pipelineCardMonitorState.sessions) {
-    const pipeline = state.pipelines.find(item => item.id === id);
-    if (!ids.has(id) || !pipeline || session.requestKey !== JSON.stringify(pipelineMonitorRequest(pipeline))) {
+  const pool=pipelineCardMonitorState;
+  const preferred=frames.filter(f=>{
+    const box=f.getBoundingClientRect();
+    return box.bottom>0 && box.top<window.innerHeight;
+  }).map(f=>f.dataset.monitorPipelineId);
+  const known=new Set(state.pipelines.map(p=>p.id));
+  const wanted=[...new Set([...preferred,...pool.visible,...frames.map(f=>f.dataset.monitorPipelineId)])]
+    .filter(id=>known.has(id)).slice(0,pool.maxActive);
+  pool.visible=new Set(wanted);
+  for(const [id,session] of pool.sessions){
+    const pipeline=state.pipelines.find(p=>p.id===id);
+    if(!pool.visible.has(id)||!pipeline||session.requestKey!==JSON.stringify(pipelineMonitorRequest(pipeline))){
       releasePipelineCardMonitor(id).finally(pumpPipelineCardMonitors);
-    } else attachCardMonitor(id, session);
+    }else attachCardMonitor(id,session);
   }
-  if (!('IntersectionObserver' in window)) {
-    pipelineCardMonitorState.visible = new Set(Array.from(ids).slice(0, pipelineCardMonitorState.maxActive));
-    pumpPipelineCardMonitors();
-    return;
-  }
-  if (pipelineCardMonitorState.observer) pipelineCardMonitorState.observer.disconnect();
-  pipelineCardMonitorState.visible.clear();
-  pipelineCardMonitorState.observer = new IntersectionObserver((entries, observer) => {
-    if (observer !== pipelineCardMonitorState.observer) return;
-    for (const entry of entries) {
-      const id = entry.target.dataset.monitorPipelineId;
-      if (!id || !entry.target.isConnected) continue;
-      if (entry.isIntersecting && entry.intersectionRatio >= 0.15 && !document.hidden) {
-        pipelineCardMonitorState.visible.add(id);
-      } else {
-        pipelineCardMonitorState.visible.delete(id);
-        releasePipelineCardMonitor(id).finally(pumpPipelineCardMonitors);
-      }
-    }
-    pumpPipelineCardMonitors();
-  }, { threshold: [0, 0.15, 0.5] });
-  frames.forEach(frame => pipelineCardMonitorState.observer.observe(frame));
+  pumpPipelineCardMonitors();
 }
 
 function renderPipelineCards() {
@@ -5610,7 +5685,7 @@ function renderPipelineCards() {
     const resolution = p.settings?.video?.outputResolution || '1920x1080';
     const fps = p.settings?.video?.fps || '59.94';
     const outputCount = enabledDestinations.length;
-    const processing = visualProcessingActive(p.settings || {}) ? '画面叠加' : '原样转推';
+    const processing = visualProcessingActive(p.settings || {}) ? '画面叠加' : '';
     const relayMode = (p.mode || 'shared-relay') === 'shared-relay' ? '共享转推' : '独立输出';
     const inputMeta = pipelineInputTypeMeta(p);
     const monitorSummary = pipelineMonitorSummary(p);
@@ -5648,7 +5723,7 @@ function renderPipelineCards() {
         </div>
         <div class="pipeline-card-preview-meta">
           <span data-monitor-meta="${escapeHtml(p.id)}"><i data-lucide="video" aria-hidden="true"></i>${escapeHtml(resolution)} / ${escapeHtml(fps)} fps</span>
-          <span>${escapeHtml(processing)}</span>
+          ${processing ? '<span>' + escapeHtml(processing) + '</span>' : ''}
         </div>
       </div>
 
@@ -5664,7 +5739,7 @@ function renderPipelineCards() {
         <div class="pipeline-card-tags" aria-label="任务配置摘要">
           <span>${escapeHtml(relayMode)}</span>
           <span>${escapeHtml(delayText)}</span>
-          <span>${escapeHtml(processing)}</span>
+          ${processing ? '<span>' + escapeHtml(processing) + '</span>' : ''}
         </div>
         <div class="pipeline-card-destinations" aria-label="输出平台">${destinationTags}${destinationOverflow}</div>
         <div class="pipeline-card-program">
@@ -6650,7 +6725,7 @@ function updateInputPreviewAudioControl(message = '') {
     ? inputPreviewAudioMeterState.output.gain.value > 0.5
     : !video.muted && video.volume > 0;
   const changed = button.getAttribute('aria-pressed') !== String(listening) || !button.querySelector('svg');
-  status.textContent = message || (listening ? '正在播放输入源声音' : '画面已静音，点击开启声音');
+  status.textContent = message || (listening ? (inputPreviewState.programMonitor ? '正在监听播出声音' : '正在播放输入源声音') : '画面已静音，点击开启声音');
   if (!changed) return;
   button.setAttribute('aria-pressed', String(listening));
   button.title = listening ? '关闭声音监听' : '开启声音监听';
@@ -7062,6 +7137,11 @@ async function openOverlayLayoutEditor(kind, scene = null) {
     setOverlayLayoutStatus(`${validationError}；仍可调节画面布局`);
     return;
   }
+  if(draft?.sourceType==='image'){
+    $('#overlayLayoutBackground').src=draft.image.url;
+    setOverlayLayoutStatus(draft.image.name);
+    return;
+  }
   if (draft?.sourceType === 'playlist') return playOverlayScenePlaylist(draft, requestToken);
   void connectLayoutFeed(draft ? {input:sceneInput(draft)} : buildPreviewRequest(form), requestToken);
 }
@@ -7315,6 +7395,16 @@ function previewSceneInput(index = 0) {
   const scene = scenePayloadFromEditor();
   const error = sceneInputError(scene, { preview: true });
   if (error) return uiAlert(error);
+  if(scene.sourceType==='image'){
+    const dialog=document.createElement('dialog');
+    dialog.innerHTML='<img style="display:block;width:min(80vw,1200px)"><button type="button">关闭</button>';
+    dialog.firstChild.src=scene.image.url;
+    dialog.lastChild.onclick=()=>dialog.close();
+    dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog);
+    dialog.showModal();
+    return;
+  }
   resetInputPreviewRecovery();
   return openInputPreview({ scene, index, owner: sceneOwnerId() });
 }
@@ -7328,6 +7418,9 @@ async function openInputPreview(draft = null) {
   }
   inputPreviewState.pipelineId = '';
   inputPreviewState.draft = draft;
+  inputPreviewState.programMonitor = false;
+  $('#inputPreviewTitle').textContent = '输入源预览';
+  $('#closeInputPreviewBtn').setAttribute('aria-label', '关闭输入源预览');
   const generation = ++inputPreviewState.generation;
   const scene = draft?.scene || findScene(form.elements.sceneId.value);
   const cardMonitorPipelineId = draft ? draft.owner : editingPipelineId || '';
@@ -8155,21 +8248,27 @@ async function openPipelinePreview(id) {
   if (inputPreviewState.closing) return;
   const pipeline = (state.pipelines || []).find(item => item.id === id);
   if (!pipeline) return uiAlert('未找到分发任务');
-  await releasePipelineCardMonitor(id);
-  await releaseInputPreview();
+  const releasing = Promise.all([releasePipelineCardMonitor(id), releaseInputPreview()]);
   inputPreviewState.pipelineId = id;
   const generation = inputPreviewState.generation;
   const current = () => generation === inputPreviewState.generation
     && inputPreviewState.pipelineId === id && $('#inputPreviewDialog').open;
   const request = pipelineMonitorRequest(pipeline);
+  const live = Boolean(request.pipelineId);
+  inputPreviewState.programMonitor = live;
+  const title = live ? '播出画面预览' : request.input?.type === 'scene' ? '场景合成预览' : '输入源预览';
+  $('#inputPreviewTitle').textContent = title;
+  $('#closeInputPreviewBtn').setAttribute('aria-label', '关闭' + title);
   const dialog = $('#inputPreviewDialog');
-  renderInputPreview({ state: 'connecting', sourceLabel: describePipelineInput(pipeline), latencyMs: 1000 });
+  renderInputPreview({ state: 'connecting', sourceLabel: pipeline.name || '当前节目', latencyMs: 1000 });
   if (!dialog.open) dialog.showModal();
   try {
-    const preview = await api('/api/previews?format=mp4', {
+    await releasing;
+    if (!current()) return;
+    const preview = await requestCapturePreview('/api/previews?format=mp4', {
       method: 'POST',
       body: JSON.stringify({ ...request, format: 'mp4', audio: true }),
-    });
+    }, current, 6);
     if (!current()) return stopStudioPreviewSession(preview.id);
     inputPreviewState.id = preview.id;
     renderInputPreview(preview);
@@ -8194,7 +8293,9 @@ async function openPipelinePreview(id) {
       await playInputPreviewWithAudio();
     }
   } catch (error) {
-    if (current()) renderInputPreview({ state: 'failed', message: friendlyPipelineError(error.message), sourceLabel: describePipelineInput(pipeline) });
+    if (current()) renderInputPreview({ state: 'failed', message: /Program|没有可用的节目/.test(error.message)
+      ? '节目流暂时不可用，请刷新预览。'
+      : friendlyPipelineError(error.message), sourceLabel: pipeline.name || '当前节目' });
   }
 }
 
@@ -8572,7 +8673,7 @@ $('#pipelineForm').addEventListener('submit', async event => {
       name: fd.get('name'),
       ...buildPipelineInput(event.target),
       destinationIds: selectedDestinationIds,
-      mode: delayState.enabled ? 'shared-relay' : fd.get('mode'),
+      mode: delayState.enabled || !editingPipelineId ? 'shared-relay' : fd.get('mode') || 'shared-relay',
       settings: settingsFromForm(event.target),
     };
     setPipelineSubmitPending(true);
@@ -8993,13 +9094,13 @@ $('#previewPlaybackBtn').addEventListener('click', async () => {
   const video = $('#switcherPreviewVideo');
   if (video.paused) {
     try {
-      await video.play();
+      await (studioSwitcherState.manualPause=false, video.play());
       studioSwitcherState.previewPlaying = true;
     } catch {
       studioSwitcherState.previewPlaying = false;
     }
   } else {
-    video.pause();
+    (studioSwitcherState.manualPause=true, video.pause());
     studioSwitcherState.previewPlaying = false;
   }
   updateSwitcherPlaybackUi();
@@ -9168,6 +9269,29 @@ function sourceControls(){
   $('#overlayLayoutAdjustBtn').textContent='保存调节';
   drawSourceLayout();
 }
+$('#stillFile').onchange=async event=>{
+  const file=event.target.files[0],draft=sceneDraft;
+  if(!file)return;
+  event.target.value='';
+  try{
+    if(file.size>10485760)throw Error('图片不能超过 10 MiB');
+    const data=await readFileAsDataUrl(file);
+    const img=new Image();
+    img.src=data;
+    await img.decode();
+    const canvas=document.createElement('canvas');
+    canvas.width=1920;
+    canvas.height=1080;
+    const ctx=canvas.getContext('2d');
+    ctx.fillRect(0,0,1920,1080);
+    const scale=Math.min(1920/img.width,1080/img.height);
+    ctx.drawImage(img,(1920-img.width*scale)/2,(1080-img.height*scale)/2,img.width*scale,img.height*scale);
+    const saved=await api('/api/watermarks',{method:'POST',body:JSON.stringify({name:file.name,mimeType:'image/png',data:canvas.toDataURL()})});
+    if(draft!==sceneDraft)return;
+    draft.image=saved;
+    renderSceneSourceType();
+  }catch(e){uiAlert(e.message)}
+};
 $('#adjustSource').onclick=()=>{
   sourceEdit=structuredClone(sceneDraft.sourceLayout||{x:0,y:0,width:1920,crop:{}});
   openOverlayLayoutEditor('watermark',sceneDraft);
@@ -9633,8 +9757,7 @@ document.addEventListener('keydown', event => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) releaseAllPipelineCardMonitors();
-  else syncPipelineCardMonitors();
+  if (!document.hidden) syncPipelineCardMonitors();
 });
 
 window.addEventListener('pagehide', () => {
@@ -9642,6 +9765,11 @@ window.addEventListener('pagehide', () => {
   const overlayId = detachOverlayLayoutPreview();
   const studioIds = detachStudioSwitcher();
   const cardIds = Array.from(pipelineCardMonitorState.sessions.values()).map(session => session.id).filter(Boolean);
+  for(const session of pipelineCardMonitorState.sessions.values()){
+    clearInterval(session.paintTimer);
+    session.reader?.cancelMonitor?.();
+    session.reader?.removeAttribute('src');
+  }
   pipelineCardMonitorState.sessions.clear();
   for (const previewId of [id, overlayId, ...studioIds, ...cardIds].filter(Boolean)) {
     fetch(`/api/previews/${encodeURIComponent(previewId)}/stop`, {

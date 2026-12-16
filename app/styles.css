@@ -8778,3 +8778,31 @@ body.is-card-reordering * {
 .console-app[data-theme="night"] :is(#overlayLayoutLayerPicker,#layerContent,.sourceWindow) :is(input:not([type=range]),select,textarea,button:not(.primary)){color:var(--sc-text)!important;background:var(--sc-panel)!important;border-color:var(--sc-line)!important}
 .console-app[data-theme="night"] :is(#overlayLayoutLayerPicker .picked,#textLibrary button.chosen){box-shadow:inset 3px 0 var(--sc-mark)}
 #switcherProgramStatus:not([hidden]),#switcherPreviewEmpty:not([hidden]){background:#0b1624e8;color:#f1f7ff}
+
+#sceneForm :has(> [data-scene-source-type="image"]){grid-template-columns:repeat(5,minmax(0,1fr));flex-wrap:wrap}
+
+.console-app #pipelineForm [data-pipeline-panel="input"]:not([hidden]) {
+  align-content: start;
+  grid-auto-rows: max-content;
+  row-gap: 16px;
+}
+.console-app #pipelineForm .input-preview-action {
+  align-items: center;
+  align-self: start;
+}
+.console-app #previewInputBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 16px;
+  width: fit-content;
+}
+.console-app .pipeline-card .pipeline-card-preview {
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  aspect-ratio: 16 / 9;
+}

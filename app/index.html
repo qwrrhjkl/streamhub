@@ -297,7 +297,7 @@
             </div>
             <div class="pipeline-editor-layout">
               <nav class="pipeline-editor-nav" aria-label="任务设置模块">
-                <button type="button" class="active" data-pipeline-section="basic" aria-current="step"><i data-lucide="file-pen-line" aria-hidden="true"></i><span><strong>基础信息</strong><small>名称与运行方式</small></span></button>
+                <button type="button" class="active" data-pipeline-section="basic" aria-current="step"><i data-lucide="file-pen-line" aria-hidden="true"></i><span><strong>基础信息</strong><small>名称与直播延时</small></span></button>
                 <button type="button" data-pipeline-section="input"><i data-lucide="radio-receiver" aria-hidden="true"></i><span><strong>输入信号</strong><small>已保存的画面场景</small></span></button>
                 <button type="button" data-pipeline-section="output"><i data-lucide="radio-tower" aria-hidden="true"></i><span><strong>输出目标</strong><small>平台和分发端点</small></span></button>
                 <button type="button" data-pipeline-section="video"><i data-lucide="video" aria-hidden="true"></i><span><strong>视频编码</strong><small>分辨率、码率与 GOP</small></span></button>
@@ -308,10 +308,10 @@
               <div class="pipeline-editor-main">
                 <p id="pipelineValidationSummary" class="pipeline-validation-summary" role="alert" hidden></p>
                 <section class="pipeline-editor-section active" data-pipeline-panel="basic">
-                  <header><h3>基础信息</h3><p>用于识别任务并确定内部转推架构。</p></header>
+                  <header><h3>基础信息</h3><p>设置任务名称和直播延时。</p></header>
                   <div class="compact-grid">
                     <label class="full">任务名称<input name="name" placeholder="例如：PGM 分发任务"></label>
-                    <label>运行模式<select name="mode"><option value="shared-relay">共享转推（推荐）</option><option value="direct">直连推送</option></select></label>
+                    <input type="hidden" name="mode" value="shared-relay">
                   </div>
                   <div class="settings-box live-delay-box">
                     <h4>直播延时</h4>
@@ -459,6 +459,7 @@
                   <button class="active" type="button" aria-pressed="true" data-scene-source-type="playlist">视频列表</button>
                   <button type="button" aria-pressed="false" data-scene-source-type="capture">采集卡信号</button>
                   <button type="button" aria-pressed="false" data-scene-source-type="stream">网络流</button>
+                  <button type="button" aria-pressed="false" data-scene-source-type="image">图片</button>
                 </div>
 
                 <div class="scene-source-panel" data-scene-source-panel="room" hidden>
@@ -493,6 +494,11 @@
                   <label class="check-line"><input id="sceneLoop" type="checkbox" checked>循环播放</label>
                 </div>
 
+                <div class="scene-source-panel" data-scene-source-panel="image" hidden>
+                  <label>选择图片<input type="file" id="stillFile" accept="image/png,image/jpeg,image/webp"></label>
+                  <p class="form-help" id="stillName"></p>
+                  <img id="stillThumb" hidden style="width:220px;aspect-ratio:16/9;object-fit:contain;background:black;border-radius:6px" alt="图片预览">
+                </div>
                 <div class="scene-source-panel" id="sceneStreamFields" data-scene-source-panel="stream" hidden>
                   <label>流地址<input id="sceneStreamUrl" name="sceneStreamUrl" placeholder="rtmp://、rtmps://、srt:// 或 https://"></label>
                 </div>

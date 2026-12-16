@@ -2658,7 +2658,15 @@ class ProcessManager {
         previousProcess.stop();
         if (previousSource?.type === 'capture') await previousProcess.exitPromise;
       }
-      if (!session.intentionalStop) this.store.patch('pipelines', session.pipelineId, { status: 'running' });
+      if (!session.intentionalStop && this.sessions.get(session.pipelineId) === session) {
+        const patch = { status: 'running' };
+        if (session.program.kind === 'scene' && session.program.sceneId) {
+          patch.input = { type: 'scene', sceneId: session.program.sceneId };
+          session.pipelineOriginalSource = { ...source };
+          session.pipelineOriginalSettings = nextSettings;
+        }
+        this.store.patch('pipelines', session.pipelineId, patch);
+      }
       return this.programState(session.pipelineId);
     } catch (error) {
       if (!committed) {

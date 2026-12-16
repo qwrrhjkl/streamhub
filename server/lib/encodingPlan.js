@@ -60,7 +60,7 @@ function resolveEncodingPlan(source = {}, settings = {}, options = {}) {
     : Boolean(options.nvencAvailable);
   const live = normalizeObject(settings.live, 'Encoding settings.live');
   const requestedVideoEncoder = normalizeEncoder(live.videoEncoder, 'auto', 'videoEncoder');
-  const configuredAudioEncoder = normalizeEncoder(live.audioEncoder, 'aac', 'audioEncoder');
+  const configuredAudioEncoder = source.still ? 'aac' : normalizeEncoder(live.audioEncoder, 'aac', 'audioEncoder');
   if (source.type === 'fallback') {
     if (requestedVideoEncoder === 'h264_nvenc' && !nvencAvailable) {
       throw new Error('视频编码器 h264_nvenc 不可用：当前主机未检测到可用的 NVIDIA GPU，请选择 libx264（CPU）');

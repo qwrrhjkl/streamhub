@@ -20,6 +20,11 @@ function resolveSceneSource(sceneId, state = {}, rootDir, { describeOnly = false
   if (!rootDir) throw sceneSourceError('画面场景素材目录未配置');
 
   const normalized = normalizeScene(scene, state, scene);
+  if(normalized.sourceType==='image'){
+    const file=require('./watermarks').findWatermark(rootDir,normalized.image.id);
+    if(!file)throw sceneSourceError('场景图片不存在，请重新上传');
+    return {type:'file',still:true,path:file.path,id:'scene-source-'+scene.id,sceneId:scene.id,name:scene.name};
+  }
   if (normalized.sourceType !== 'playlist') {
     const input = normalized.sourceType === 'stream'
       ? { type: 'url', url: normalized.stream.url }

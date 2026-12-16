@@ -168,6 +168,11 @@ class StudioManager {
     return filePath;
   }
 
+  configuredSceneOwner(state, pipelineId, sceneId) {
+    return (state.pipelines || []).find(task => task.id !== pipelineId &&
+      task.input?.type === 'scene' && task.input.sceneId === sceneId);
+  }
+
   switcherState(pipelineId) {
     const manager = this.processManager;
     const session = manager.sessions.get(pipelineId);
@@ -177,6 +182,11 @@ class StudioManager {
     const state = this.store.getState();
     const unavailable = {};
     for (const scene of state.scenes || []) {
+      const assigned = this.configuredSceneOwner(state, pipelineId, scene.id);
+      if (assigned) {
+        unavailable[scene.id] = '占用 · ' + (assigned.name || assigned.id);
+        continue;
+      }
       try {
         const source = resolveSceneSource(scene.id, state, this.rootDir, { describeOnly: true });
         const owner = manager.signalOwner(source, pipelineId);
@@ -195,6 +205,8 @@ class StudioManager {
     const state = this.store.getState();
     const pipeline = this.requirePipeline(pipelineId);
     const scene = this.requireScene(sceneId);
+    const assigned = this.configuredSceneOwner(state, pipelineId, sceneId);
+    if (assigned) throw studioError('场景已被分发任务“' + (assigned.name || assigned.id) + '”占用', 409);
     const validated = normalizeScene(scene, state, scene);
     const descriptor = resolveSceneSource(sceneId, state, this.rootDir, { describeOnly: true });
     if (this.processManager?.assertProgramAvailable) this.processManager.assertProgramAvailable(descriptor, pipelineId);

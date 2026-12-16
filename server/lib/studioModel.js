@@ -68,7 +68,7 @@ function normalizeScene(payload = {}, state = {}, existing = null) {
   const name = String(payload.name ?? (existing && existing.name) ?? '').trim();
   if (!name) throw validationError('Scene name is required');
   const sourceType = String(payload.sourceType ?? (existing && existing.sourceType) ?? 'playlist').toLowerCase();
-  if (!['playlist', 'stream', 'room', 'capture'].includes(sourceType)) {
+  if (!['playlist', 'stream', 'room', 'capture', 'image'].includes(sourceType)) {
     throw validationError('请选择有效的场景视频源');
   }
 
@@ -85,7 +85,13 @@ function normalizeScene(payload = {}, state = {}, existing = null) {
     watermarks: normalizeWatermarks(payload.watermarks ?? (existing && existing.watermarks)),
   };
 
-  if (sourceType === 'room' || sourceType === 'capture') {
+  if(sourceType==='image'){
+    const image=payload.image??existing?.image;
+    if(!/^wm-[a-f0-9]{8}$/i.test(image?.id))throw validationError('请选择图片');
+    normalized.image={id:image.id,name:String(image.name||'图片'),url:'/api/watermarks/'+image.id};
+    normalized.playlist=[];
+    normalized.stream=null;
+  } else if (sourceType === 'room' || sourceType === 'capture') {
     normalized.stream = null;
     normalized.playlist = [];
     if (sourceType === 'room') {
