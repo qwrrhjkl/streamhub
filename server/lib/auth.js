@@ -329,6 +329,10 @@ function createAuthManager({ username, password, now = Date.now, tokenFactory, f
       return { ok: true, current: entry[0] === String(actorToken) };
     },
 
+    revokeAllSessions() {
+      sessions.clear();
+    },
+
     revokeOtherSessions(token) {
       const actor = sessionFor(token);
       if (!actor) return { count: 0 };

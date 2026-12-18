@@ -56,6 +56,11 @@ install -o root -g root -m 0644 "${STREAMHUB_PREFIX}/services/streamhub-update.r
 install -o root -g root -m 0644 "${STREAMHUB_PREFIX}/services/streamhub-logrotate" /etc/logrotate.d/streamhub
 install -d -o streamhub -g streamhub -m 0750 /run/streamhub-rtmp
 runuser -u streamhub -- nginx -t -c "${STREAMHUB_PREFIX}/services/nginx-rtmp.conf" -p "${STREAMHUB_PREFIX}"
+install -d -m 0755 /etc/systemd/system/streamhub.service.d /etc/systemd/system/streamhub-rtmp.service.d /var/lib/hero-patch /usr/local/lib/hero-patch
+install -m 0644 "$STREAMHUB_PREFIX/services/streamhub-license.conf" /etc/systemd/system/streamhub.service.d/license.conf
+install -m 0644 "$STREAMHUB_PREFIX/services/streamhub-rtmp-license.conf" /etc/systemd/system/streamhub-rtmp.service.d/52-license.conf
+install -m 0644 "$STREAMHUB_PREFIX/services/52-streamhub-rtmp-license.rules" /etc/polkit-1/rules.d/
+install -m 0644 "$STREAMHUB_PREFIX/tools/install.js" "$STREAMHUB_PREFIX/tools/patch.pub" "$STREAMHUB_PREFIX/server/lib/offlinePatch.js" /usr/local/lib/hero-patch/
 systemctl daemon-reload
 systemctl enable streamhub.service streamhub-rtmp.service
 systemctl restart streamhub.service
@@ -63,7 +68,7 @@ systemctl restart streamhub-rtmp.service
 
 for attempt in {1..30}; do
   if curl -fsS http://127.0.0.1:18080/api/health >/dev/null \
-    && curl -fsS http://127.0.0.1:18081/health >/dev/null; then
+    && { [[ ! -f /var/lib/hero-license/hero.lic ]] || curl -fsS http://127.0.0.1:18081/health >/dev/null; }; then
     break
   fi
   if (( attempt == 30 )); then

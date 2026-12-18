@@ -52,6 +52,17 @@ function createPlan(requestedVideoEncoder, videoEncoder, audioEncoder, encodingM
 }
 
 function resolveEncodingPlan(source = {}, settings = {}, options = {}) {
+  const plan = baseEncodingPlan(source, settings, options);
+  const a = settings?.audio;
+  if (!a || !(a.mute || a.gainDb || a.offsetMs) || source?.type === 'fallback') return plan;
+  if (a.offsetMs < 0 && plan.videoEncoder === 'copy') {
+    const gpu = options.nvencAvailable ?? (process.env.STREAMHUB_NVENC_ENABLED !== '0');
+    return createPlan(plan.requestedVideoEncoder || 'copy', gpu ? 'h264_nvenc' : 'libx264', 'aac', gpu ? 'nvenc' : 'cpu');
+  }
+  return plan.audioEncoder === 'copy' || a.mute ? {...plan, audioEncoder:'aac'} : plan;
+}
+
+function baseEncodingPlan(source = {}, settings = {}, options = {}) {
   source = normalizeObject(source, 'Encoding source');
   settings = normalizeObject(settings, 'Encoding settings');
   options = normalizeObject(options, 'Encoding options');

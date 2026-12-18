@@ -1,20 +1,17 @@
 [Unit]
-Description=StreamHub verified GitHub source updater
-After=network-online.target
-Wants=network-online.target
-ConditionPathIsDirectory=/opt/StreamHub/.git
+Description=HeroStream offline application patch installer
+After=local-fs.target
 
 [Service]
 Type=oneshot
 User=root
 Group=root
-Environment=STREAMHUB_ROOT=/opt/StreamHub
-ExecStart=/usr/bin/bash /opt/StreamHub/scripts/update-from-github.sh
+ExecStart=/usr/bin/node /usr/local/lib/hero-patch/install.js
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=/opt/StreamHub /var/backups/streamhub /run/lock
+ReadWritePaths=/opt/StreamHub /var/backups/streamhub /var/lib/hero-patch
 UMask=0022
-TimeoutStartSec=600
+TimeoutStartSec=420
 TimeoutStopSec=120

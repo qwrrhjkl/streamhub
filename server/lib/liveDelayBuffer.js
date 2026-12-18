@@ -652,6 +652,33 @@ class LiveDelayBuffer {
     }
   }
 
+  async addLivePort() {
+    const server = this.serverFactory('output', 0);
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, this.host, resolve);
+    });
+    const port = server.address().port;
+    server.on('connection', socket => this.attachTcpClient(port, socket));
+    this.outputServers.set(port, server);
+    this.listeningOutputPorts.add(port);
+    this.outputPorts.push(port);
+    this.droppedOutputBytes.set(port, 0);
+    return port;
+  }
+
+  removeLivePort(port) {
+    this.outputPorts = this.outputPorts.filter(p => p !== port);
+    this.listeningOutputPorts.delete(port);
+    this.blockedOutputPorts.delete(port);
+    this.droppedOutputBytes.delete(port);
+    this.outputServers.get(port)?.close();
+    this.outputServers.delete(port);
+    const socket = this.outputClients.get(port);
+    this.outputClients.delete(port);
+    socket?.destroy();
+  }
+
   startTcpServers() {
     for (const port of this.outputPorts) {
       const server = this.serverFactory('output', port);
@@ -697,6 +724,7 @@ class LiveDelayBuffer {
     socket.on('error', error => this.handleTcpOutputError(port, socket, error));
     socket.on('close', () => {
       this.cancelTcpWritesForSocket(socket);
+      if (!this.outputPorts.includes(port)) return;
       if (this.outputClients.get(port) === socket) this.outputClients.delete(port);
       this.blockedOutputPorts.delete(port);
       if (
@@ -710,6 +738,7 @@ class LiveDelayBuffer {
   }
 
   handleTcpOutputError(port, socket, error) {
+    if (!this.outputPorts.includes(port)) return;
     this.cancelTcpWritesForSocket(socket);
     if (this.delayMs > 0) {
       this.fail(error);

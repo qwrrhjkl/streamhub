@@ -40,6 +40,10 @@ function resolveSceneSource(sceneId, state = {}, rootDir, { describeOnly = false
   const mediaIds = normalized.playlist.slice();
   if (describeOnly) return { type: 'playlist', mediaIds, sceneId };
   const lines = ['ffconcat version 1.0'];
+  const seekable = mediaIds.every(id => {
+    const duration = Number(state.mediaAssets?.find(asset => asset.id === id)?.durationSec);
+    return Number.isFinite(duration) && duration > 0;
+  });
   for (const mediaId of mediaIds) {
     const asset = (state.mediaAssets || []).find(item => item.id === mediaId);
     if (!asset) throw sceneSourceError(`场景中的视频素材不存在：${mediaId}`);
@@ -49,6 +53,7 @@ function resolveSceneSource(sceneId, state = {}, rootDir, { describeOnly = false
       throw sceneSourceError(`视频素材文件不存在：${asset.name || asset.id || mediaId}`);
     }
     lines.push(`file '${escapeConcatPath(filePath)}'`);
+    if (seekable) lines.push(`duration ${Number(asset.durationSec).toFixed(6)}`);
   }
 
   const playlistDir = path.join(rootDir, 'data', 'playlists');
@@ -61,6 +66,7 @@ function resolveSceneSource(sceneId, state = {}, rootDir, { describeOnly = false
     name: `画面场景：${scene.name}`,
     type: 'playlist',
     manifestPath,
+    seekable,
     loop: normalized.loop,
     mediaIds,
     sceneId: scene.id,

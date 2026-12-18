@@ -126,6 +126,8 @@ class MpegTsTimelineNormalizer {
     this.timestampOffset = 0n;
     this.audioOffsets = new Map();
     this.lastByKey = new Map();
+    this.videoDecodeTime = new Map();
+    this.videoFrameStep = new Map();
     this.stepByKey = new Map();
     this.continuityByPid = new Map();
     this.continuityOffsetByPid = new Map();
@@ -139,7 +141,22 @@ class MpegTsTimelineNormalizer {
   observe(buffer) {
     forEachPacket(buffer, packet => {
       if (hasPayload(packet)) this.continuityByPid.set(packetPid(packet), packet[3] & 0x0f);
-      for (const field of timestampFields(packet)) {
+      const fields = timestampFields(packet);
+      const start = (packet[1] & 0x40) ? payloadOffset(packet) : -1;
+      // PES may omit DTS when it equals PTS. Count those frames as well, otherwise
+      // a short fallback can inherit the spacing of two or three decoded frames.
+      if (start >= 0 && (packet[start + 3] & 0xf0) === 0xe0) {
+        const stamp = fields.find(f => f.kind === 'dts') || fields.find(f => f.kind === 'pts');
+        if (stamp) {
+          const previous = this.videoDecodeTime.get(stamp.pid) ?? null;
+          const current = unwrapNear(stamp.value, previous);
+          if (previous !== null && current > previous && current - previous <= MAX_OBSERVED_STEP_TICKS) {
+            this.videoFrameStep.set(stamp.pid, current - previous);
+          }
+          this.videoDecodeTime.set(stamp.pid, current);
+        }
+      }
+      for (const field of fields) {
         const previous = this.lastByKey.get(field.key) ?? null;
         const timestamp = unwrapNear(field.value, previous);
         if (previous === null || timestamp > previous) {
@@ -204,8 +221,13 @@ class MpegTsTimelineNormalizer {
     for (const [key, candidateStart] of firstByKey) {
       const activeTimestamp = this.lastByKey.get(key);
       if (activeTimestamp !== undefined) {
-        const step = this.stepByKey.get(key) || this.switchGapTicks;
         const [pid, kind] = key.split(':');
+        // With B frames the largest PTS advances by several pictures at a time.
+        // Use the decode cadence for spacing, still clearing the last presentation timestamp.
+        const decodeKey = pid + ':dts';
+        const frameStep = manual && (kind === 'pts' || kind === 'dts') && firstByKey.has(decodeKey)
+          ? this.videoFrameStep.get(Number(pid)) : null;
+        const step = frameStep || this.stepByKey.get(key) || this.switchGapTicks;
         if (audioPids.has(Number(pid)) && kind === 'pts' && this.stepByKey.has(key)) {
           audioStarts.push({ pid: Number(pid), step, target: activeTimestamp + step - candidateStart });
           continue;

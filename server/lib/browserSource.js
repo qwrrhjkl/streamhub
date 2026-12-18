@@ -23,7 +23,13 @@ async function allowed(url){
     return addresses.length>0 && addresses.every(({address})=>!blocked.check(address,isIP(address)===6?'ipv6':'ipv4'));
   }catch{return false}
 }
-async function open(root,config,asset){
+const opening = new Set();
+function open(root,config,asset){
+  const pending = openBrowser(root,config,asset);
+  opening.add(pending);
+  return pending.finally(()=>opening.delete(pending));
+}
+async function openBrowser(root,config,asset){
   if(!await allowed(config.url)) throw Error('请输入可解析的 HTTP 或 HTTPS 网页地址，不能指向本机或保留地址');
   if(live.size>=6) throw Error('浏览器源数量达到上限');
   const {chromium}=require('playwright-core');
@@ -41,8 +47,9 @@ async function open(root,config,asset){
     live.set(asset.id,entry);
     const temp=asset.path+'.'+crypto.randomUUID();
     async function tick(){
+      if(live.get(asset.id)!==entry)return;
       if(page.isClosed()||(!entry.active && Date.now()-entry.time>300000)){
-        live.delete(asset.id);
+        if(live.get(asset.id)===entry)live.delete(asset.id);
         await browser.close();
         return;
       }
@@ -88,4 +95,12 @@ function activate(root,settings){
     control(root,{action:'connect',id:item.id}).then(()=>{live.get(item.id).active=true}).catch(e=>console.error('网页源启动失败',e.message));
   }
 }
-module.exports={control,activate,live};
+async function stopAll(){
+  await Promise.allSettled([...opening]);
+  const results = await Promise.allSettled([...live].map(async ([id,entry])=>{
+    await entry.browser.close();
+    if(live.get(id)===entry) live.delete(id);
+  }));
+  if(results.some(r=>r.status==='rejected'))throw Error('网页数据源未能停止');
+}
+module.exports={control,activate,live,stopAll};

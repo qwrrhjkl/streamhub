@@ -20,12 +20,19 @@ function clone(value, fallback) {
   return JSON.parse(JSON.stringify(value));
 }
 
+function normalizeOpacity(item) {
+  if (item.opacity == null) return {};
+  const value = Number(item.opacity);
+  if (!Number.isFinite(value) || value < 0 || value > 100) throw validationError('不透明度范围为 0 到 100');
+  return { opacity: value };
+}
+
 function normalizeSceneSlides(value = {}) {
   const images = normalizeWatermarks(value.images);
   const slides = require('./slideshowCache').validateSlideshow({transitionMs:0,...value, images});
   if (value.crop) slides.crop = clone(value.crop,{});
   if (value.layout) slides.layout = clone(value.layout,{});
-  return slides;
+  return { ...slides, ...normalizeOpacity(value) };
 }
 
 function normalizeWatermarks(value) {
@@ -37,7 +44,7 @@ function normalizeWatermarks(value) {
     if (!isPlainObject(item) || !String(item.path || '').trim()) {
       throw validationError('Scene watermark requires a managed image path');
     }
-    return clone(item, {});
+    return { ...clone(item, {}), ...normalizeOpacity(item) };
   });
 }
 
@@ -79,6 +86,8 @@ function normalizeScene(payload = {}, state = {}, existing = null) {
     loop: sourceType !== 'playlist' || (payload.loop ?? existing?.loop) !== false,
     roomId: '',
     capture: null,
+    offsetMs: existing?.offsetMs ?? 0,
+    gainDb: existing?.gainDb ?? 0,
     mute: (payload.mute ?? existing?.mute) === true,
     sourceLayout: payload.sourceLayout === undefined ? existing?.sourceLayout : payload.sourceLayout,
     slideshow: normalizeSceneSlides(payload.slideshow ?? existing?.slideshow),
@@ -145,6 +154,7 @@ function taskWatermarkFingerprint(settings = {}) {
       images: clone(Array.isArray(slideshow.images) ? slideshow.images : [], []),
       intervalMs: slideshow.intervalMs,
       transitionMs: slideshow.transitionMs,
+      ...(slideshow.opacity != null && slideshow.opacity !== 100 ? { opacity: slideshow.opacity } : {}),
     },
   };
   return crypto.createHash('sha256').update(JSON.stringify(stableValue(overlays))).digest('hex');
@@ -152,7 +162,7 @@ function taskWatermarkFingerprint(settings = {}) {
 
 function effectiveSceneSettings(taskSettings = {}, scene = {}, asset = null, pipelineId = '') {
   const settings = clone(taskSettings, {});
-  settings.audio = { ...settings.audio, mute: scene.mute === true };
+  settings.audio = { ...settings.audio, mute: scene.mute === true, offsetMs: scene.offsetMs ?? 0, gainDb: scene.gainDb ?? 0 };
   if(scene.sourceLayout)settings.video={...settings.video,sourceLayout:scene.sourceLayout};
   const taskWatermarks = Array.isArray(settings.watermarks) ? settings.watermarks : [];
   const sceneWatermarks = Array.isArray(scene.watermarks) ? clone(scene.watermarks, []) : [];

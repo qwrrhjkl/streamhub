@@ -18,7 +18,7 @@ const { StudioManager } = require('./lib/studioManager');
 const { createLogManager } = require('./lib/logManager');
 const { createPipelineReport, listPipelineRunReports } = require('./lib/pipelineReport');
 const { createEncoderCapabilityProbe } = require('./lib/encoderCapabilities');
-const { createGithubUpdater } = require('./lib/githubUpdater');
+const { createPatch, liveBlocker } = require('./lib/offlinePatch');
 const { canonicalDestinationTarget, assertUniqueDestinationTarget } = require('./lib/destinations');
 const { assertUniqueCaptureInput } = require('./lib/captureInputs');
 const {
@@ -148,6 +148,13 @@ function localPortListening(port) {
     socket.once('connect', () => finish(true));
     socket.once('error', () => finish(false));
   });
+}
+
+async function setIngestService(action) {
+  if (!['start','stop'].includes(action)) throw new Error('无效的接流服务操作');
+  await execFileAsync('/usr/bin/systemctl', [
+    '--no-ask-password', action, 'streamhub-rtmp.service',
+  ], {timeout:25000});
 }
 
 async function startPoweroffUnit() {
@@ -318,28 +325,110 @@ async function handleRtmpNotify(req, res, url, store) {
 
 async function handleApi(req, res, url, {
   rootDir, store, manager, previewManager, mediaAssets, studio, systemStatus, auth, logManager, port,
-  shutdownState, startShutdown, githubUpdater, probeEncoders,
+  shutdownState, startShutdown, patch, probeEncoders, lifecycle,
 }) {
   if (req.method === 'OPTIONS') return json(res, 204, {});
   const parts = url.pathname.split('/').filter(Boolean).slice(1);
 
   if (url.pathname === '/api/health') {
-    return json(res, 200, { ok: true, name: 'StreamHub', time: new Date().toISOString(), port });
+    return json(res, 200, { ok: true, name: 'StreamHub', version:VERSION, time: new Date().toISOString(), port });
   }
 
+  const licensing = lifecycle.licensing;
   if (url.pathname.startsWith('/api/rtmp/')) {
+    if (url.pathname !== '/api/rtmp/on_publish_done' && (lifecycle.busy || !licensing.status().active)) {
+      return text(res,403,'Forbidden');
+    }
     if (req.method === 'POST') return handleRtmpNotify(req, res, url, store);
     return json(res, 405, { error: 'Method not allowed' });
   }
 
   const sessionToken = tokenFromCookie(req.headers.cookie);
   if (url.pathname === '/api/auth/session' && req.method === 'GET') {
-    const session = auth.resolve(sessionToken);
+    const session = licensing.status().active && auth.resolve(sessionToken);
     return json(res, 200, session
       ? { authenticated: true, username: session.username, role: session.role, expiresAt: session.expiresAt, sessionTtlMs: authSessionTtl(auth) }
       : { authenticated: false, sessionTtlMs: authSessionTtl(auth) });
   }
 
+  const entitlement = licensing.status();
+  if (url.pathname === '/api/license/clear') {
+    if (req.method !== 'POST') return json(res,405,{error:'请求方式无效'});
+    if (auth.resolve(sessionToken)?.role !== 'admin') return json(res,403,{error:'仅管理员可清除授权'});
+    if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '') ||
+        req.headers['sec-fetch-site'] === 'cross-site') return json(res,400,{error:'请求无效'});
+    const body = await readBody(req,1024);
+    if (body?.confirm !== true) return json(res,400,{error:'请先确认停止服务并清除授权'});
+    if (auth.resolve(sessionToken)?.role !== 'admin') return json(res,403,{error:'请重新登录'});
+    if (shutdownState.inProgress || lifecycle.busy || lifecycle.writes ||
+        !licensing.status().active || body.revision !== licensing.revision()) {
+      return json(res,409,{error:'授权已变化或服务正在操作中，请刷新后重试'});
+    }
+    lifecycle.busy = true;
+    let ingestStopped = false;
+    try {
+      // Finalize recording files while their program feed is still available.
+      await Promise.all([...studio.activeRecordings.keys()].map(id => studio.stopRecording(id)));
+      manager.pendingPipelineRestarts?.clear();
+      await stopActiveStreamHubWork({manager,previewManager,studio});
+      await Promise.all([...manager.pendingPipelineShutdowns?.values() || []].map(x=>x.promise));
+      await lifecycle.stopBrowsers();
+      await lifecycle.ingest('stop');
+      ingestStopped = true;
+      for (const room of store.list('rooms')) {
+        if (room.status === 'live' || room.publisher) {
+          store.patch('rooms', room.id, {status:'idle',publisher:null,lastPublishDoneAt:new Date().toISOString()});
+        }
+      }
+      licensing.clear(body.revision);
+    } catch (err) {
+      if (ingestStopped && licensing.status().active) {
+        try { await lifecycle.ingest('start'); } catch { return json(res,500,{error:'清除失败，授权已保留。直播间接流服务未能恢复，请检查服务状态。'}); }
+      }
+      return json(res,500,{error:'清除未完成，请刷新授权和服务状态。部分任务可能已停止。'});
+    } finally {
+      lifecycle.busy = false;
+    }
+    auth.revokeAllSessions();
+    res.setHeader('set-cookie',expiredSessionCookie({secure:requestIsSecure(req)}));
+    return json(res,200,{ok:true,active:false});
+  }
+
+  if (url.pathname === '/api/license') {
+    res.setHeader('Cache-Control','no-store');
+    if(req.method==='GET') {
+      const canClear=entitlement.active && auth.resolve(sessionToken)?.role==='admin';
+      return json(res,200,{...entitlement,device:licensing.machine(),...(canClear?{revision:licensing.revision()}:{})});
+    }
+    if(req.method!=='POST'||!req.headers['content-type']?.startsWith('application/json')) return json(res,400,{error:'请求无效'});
+    const body=await readBody(req,8192);
+    const token=String(body.token||'').trim();
+    const current=licensing.status();
+    if(current.active && auth.resolve(sessionToken)?.role!=='admin')
+      return json(res,403,{error:'请使用管理员账号登录后更换授权'});
+    try{
+      const next=licensing.verify(token);
+      if(body.preview===true) return json(res,200,{exp:next.exp});
+      if(current.active && (body.replace!==true || body.previous!==current.exp))
+        return json(res,409,{error:'授权状态已变化，请刷新后重试'});
+      if(current.active) return json(res,200,licensing.activate(token));
+      if(lifecycle.busy) return json(res,409,{error:'授权状态正在更新'});
+      lifecycle.busy=true;
+      try {
+        const activated=licensing.activate(token);
+        try { await lifecycle.ingest('start'); }
+        catch {
+          licensing.clear(licensing.revision());
+          return json(res,503,{error:'直播间接流服务启动失败，请检查后重新激活'});
+        }
+        return json(res,200,activated);
+      } finally { lifecycle.busy=false; }
+    }
+    catch(e){return json(res,400,{error:e.code?'授权写入失败':e.message})}
+  }
+  if(!entitlement.active && !['/api/auth/session','/api/auth/logout'].includes(url.pathname)){
+    return json(res,403,{error:entitlement.message+'，请在高级选项中激活'});
+  }
   if (url.pathname === '/api/auth/login' && req.method === 'POST') {
     const body = await readBody(req);
     const result = auth.login({
@@ -480,39 +569,31 @@ async function handleApi(req, res, url, {
       srtPort: 10081,
     });
   }
-  if (url.pathname === '/api/system-update-check' && req.method === 'GET') {
+  if (url.pathname.startsWith('/api/offline-patch/')) {
     requireAdmin();
-    try {
-      const update = await githubUpdater.check();
-      return json(res, 200, {
-        currentVersion: VERSION,
-        ...update,
-      });
-    } catch (error) {
-      return json(res, 503, { error: error.message || '无法连接发布服务' });
+    if (url.pathname === '/api/offline-patch/status' && req.method === 'GET') return json(res,200,patch.status());
+    if (req.method !== 'POST' || req.headers['sec-fetch-site'] === 'cross-site') return json(res,400,{error:'请求无效'});
+    const type = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    if (url.pathname === '/api/offline-patch/upload' && type === 'application/octet-stream') {
+      if (Number(req.headers['content-length'])>33554432) return json(res,413,{error:'应用补丁不能超过 32 MB'});
+      return json(res,200,await patch.upload(req));
     }
-  }
-  if (url.pathname === '/api/system-update-status' && req.method === 'GET') {
-    requireAdmin();
-    return json(res, 200, githubUpdater.status());
-  }
-  if (url.pathname === '/api/system-update' && req.method === 'POST') {
-    requireAdmin();
-    const body = await readBody(req);
-    if (body.confirm !== true) return json(res, 400, { error: '请先确认更新和服务重启' });
-    const activeWork = [
-      manager && manager.sessions,
-      previewManager && previewManager.sessions,
-      studio && studio.activeRecordings,
-    ].some(collection => collection && Number(collection.size) > 0);
-    if (activeWork) {
-      return json(res, 409, { error: '检测到推流、预览或录制仍在运行，请停止所有任务后重试' });
+    if (url.pathname === '/api/offline-patch/apply' && type === 'application/json') {
+      const body = await readBody(req,2048);
+      const blocked = () => {
+        const reason = liveBlocker(store.getState());
+        if (reason) return reason;
+        if (manager.sessions?.size || manager.pendingPipelineRestarts?.size) return '分发任务正在运行或切换，请等待任务停止';
+        if (studio.activeRecordings?.size) return '录制尚未结束，请等待文件保存完成';
+        if (lifecycle.busy || shutdownState.inProgress || lifecycle.writes - lifecycle.previewWrites > 1) {
+          return '其他操作正在进行，请稍后重试';
+        }
+        // Preview processes belong to the service and exit with it on restart.
+        return '';
+      };
+      return json(res,202,await patch.start(body,blocked));
     }
-    try {
-      return json(res, 202, await githubUpdater.start(body.targetCommit));
-    } catch (error) {
-      return json(res, error.statusCode || 503, { error: error.message || '无法启动更新' });
-    }
+    return json(res,400,{error:'补丁请求格式无效'});
   }
   if (url.pathname === '/api/storage' && req.method === 'GET') {
     requireAdmin();
@@ -671,6 +752,31 @@ async function handleApi(req, res, url, {
     return json(res, 200, mediaAssets.remove(id));
   }
 
+  if (req.method === 'POST' && parts.length === 3 && parts[0] === 'pipelines' && parts[2] === 'live-encoding') {
+    const {sceneId, switchedAt, changes} = await readBody(req, 8192);
+    return json(res,200,await manager.applyLiveEncoding(decodeURIComponent(parts[1]),sceneId,switchedAt,changes));
+  }
+
+  if (req.method === 'POST' && parts.length === 3 && parts[0] === 'scenes' && parts[2] === 'append-live-media') {
+    const {pipelineId, switchedAt, mediaIds} = await readBody(req, 65536);
+    return json(res, 200, await manager.appendLiveMedia(pipelineId, decodeURIComponent(parts[1]), switchedAt, mediaIds));
+  }
+
+  if (req.method === 'POST' && parts.length === 3 && parts[0] === 'scenes' && parts[2] === 'live-audio') {
+    const {offsetMs, gainDb, mute, pipelineId, switchedAt} = await readBody(req,4096);
+    const id = decodeURIComponent(parts[1]);
+    if (!Number.isInteger(offsetMs) || Math.abs(offsetMs)>3000 || !Number.isFinite(gainDb) ||
+        gainDb < -60 || gainDb > 20 || typeof mute !== 'boolean') return json(res,400,{error:'音频参数超出范围'});
+    const program = manager.stageLiveAudio(pipelineId, id, switchedAt, {
+      offsetMs, gainDb: Math.round(gainDb*10)/10, mute,
+    });
+    return json(res,200,program);
+  }
+  if (req.method === 'POST' && parts.length === 3 && parts[0] === 'pipelines' && parts[2] === 'refresh-live') {
+    const {sceneId, switchedAt}=await readBody(req,4096);
+    return json(res,200,await manager.refreshLiveScene(decodeURIComponent(parts[1]),sceneId,switchedAt));
+  }
+
   if (url.pathname === '/api/scenes' && req.method === 'GET') {
     return json(res, 200, studio.listScenes());
   }
@@ -689,6 +795,12 @@ async function handleApi(req, res, url, {
 
   if (parts[0] === 'pipelines' && parts[1] && parts[2] === 'switcher' && req.method === 'GET') {
     return json(res, 200, studio.switcherState(decodeURIComponent(parts[1])));
+  }
+
+  if (parts[0] === 'pipelines' && parts[1] && parts[2] === 'bind-target' && req.method === 'POST') {
+    const body = await readBody(req);
+    if (typeof body.attach !== 'boolean') throw Object.assign(new Error('无效操作'), {statusCode:400});
+    return json(res,200,await manager.bindDestination(decodeURIComponent(parts[1]),body.destinationId,body.attach));
   }
 
   const withCaptureInput = (input, action) => previewManager.withCaptureInput
@@ -963,6 +1075,12 @@ function createServer(options = {}) {
   const studio = options.studio || new StudioManager({ rootDir, store, processManager: manager, mediaAssets });
   const systemStatus = options.systemStatus || createSystemStatusCollector();
   const shutdownState = { inProgress: false };
+  const lifecycle = {
+    busy:false, writes:0, previewWrites:0,
+    licensing: options.licensing || require('./lib/license'),
+    ingest: options.ingest || setIngestService,
+    stopBrowsers: options.stopBrowsers || require('./lib/browserSource').stopAll,
+  };
   const startShutdown = options.startShutdown || startPoweroffUnit;
   const auth = options.auth || createAuthManager({
     username: process.env.STREAMHUB_AUTH_USERNAME,
@@ -979,16 +1097,33 @@ function createServer(options = {}) {
       ...(typeof previewManager.getActiveLogFiles === 'function' ? previewManager.getActiveLogFiles() : []),
     ],
   });
-  const githubUpdater = options.githubUpdater || createGithubUpdater({ rootDir });
+  const patch = options.patch || createPatch({ rootDir, version: VERSION });
   if (typeof logManager.start === 'function') logManager.start();
 
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-      if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url, {
-        rootDir, store, manager, previewManager, mediaAssets, studio, systemStatus, auth, logManager, port,
-        shutdownState, startShutdown, githubUpdater, probeEncoders,
-      });
+      if (url.pathname.startsWith('/api/')) {
+        const done = url.pathname === '/api/rtmp/on_publish_done';
+        const write = !['GET','HEAD','OPTIONS'].includes(req.method) && !done && url.pathname !== '/api/license/clear';
+        if (lifecycle.busy && !done && url.pathname !== '/api/health') return json(res,409,{error:'正在更新设备授权，请稍候'});
+        if (!done && !['/api/health','/api/offline-patch/status','/api/auth/session','/api/license'].includes(url.pathname) && patch.busy()) {
+          return json(res,503,{error:'正在升级，请稍后刷新'});
+        }
+        if (write && patch.busy()) return json(res,503,{error:'正在升级，请稍后刷新'});
+        const previewWrite = write && (url.pathname === '/api/previews' || /^\/api\/previews\/[^/]+\/stop$/.test(url.pathname));
+        if (previewWrite) lifecycle.previewWrites++;
+        if (write) lifecycle.writes++;
+        try {
+          return await handleApi(req, res, url, {
+            rootDir, store, manager, previewManager, mediaAssets, studio, systemStatus, auth, logManager, port,
+            shutdownState, startShutdown, patch, probeEncoders, lifecycle,
+          });
+        } finally {
+          if (previewWrite) lifecycle.previewWrites--;
+          if (write) lifecycle.writes--;
+        }
+      }
       return serveStatic(req, res, appDir);
     } catch (error) {
       if (res.destroyed) return undefined;

@@ -569,11 +569,11 @@ function initializePremiumInteractions() {
 let state = null;
 let systemShutdownPending = false;
 let systemShutdownAccepted = false;
-let checkedGithubUpdate = null;
-let githubUpdatePending = false;
+let patchInfo = null, patchState = {}, patchPending = false, patchAction = null;
 let editingRoomId = null;
 let editingPipelineId = null;
 let pipelineReadOnly = false;
+let liveEncodingEdit = null;
 let editingDestinationId = null;
 let selectedDestinationIds = [];
 let pipelineFormGeneration = 0;
@@ -952,10 +952,9 @@ async function loadSystemSettingsPanels(isAdmin) {
     ['SRT 预留', `UDP ${info.srtPort}（默认不监听）`],
     ['网卡', snapshot.network && snapshot.network.available ? `${snapshot.network.interfaces.length} 个接口` : '读取失败'],
   ]);
-  renderSettingsFacts('#updateInfoFacts', [['当前版本', info.version], ['仓库访问', '公开仓库，无需凭据']]);
   if (!isAdmin) return;
   const [storage, settings, updateStatus] = await Promise.all([
-    api('/api/storage'), api('/api/system-settings'), api('/api/system-update-status'),
+    api('/api/storage'), api('/api/system-settings'), api('/api/offline-patch/status'),
   ]);
   $('#storageRetentionForm').elements.recordingRetentionDays.value = String(settings.settings.recordingRetentionDays || storage.recordingRetentionDays);
   $('#logRetentionForm').elements.logRetentionDays.value = String(settings.settings.logRetentionDays || storage.logRetentionDays);
@@ -964,12 +963,7 @@ async function loadSystemSettingsPanels(isAdmin) {
     ['磁盘已用', storage.disk ? `${formatBytes(storage.disk.usedBytes)} / ${formatBytes(storage.disk.totalBytes)} (${Number(storage.disk.usagePercent).toFixed(1)}%)` : '读取失败'],
     ['录制文件', `${storage.recordings} 个`], ['录制目录占用', formatBytes(storage.files.recordings)], ['日志占用', formatBytes(storage.files.logs)],
   ]);
-  if (updateStatus.state && updateStatus.state !== 'idle') {
-    const status = $('#updateStatus');
-    status.textContent = `${updateStatus.message || '更新状态'}${updateStatus.updatedAt ? `（${localDateTime(updateStatus.updatedAt)}）` : ''}`;
-    status.classList.toggle('error', ['failed', 'rolled-back'].includes(updateStatus.state));
-    status.classList.toggle('warning', updateStatus.state === 'running');
-  }
+  if (!patchPending) showPatchState(updateStatus);
 }
 
 async function loadSecuritySessions() {
@@ -1030,7 +1024,7 @@ async function loadSecuritySettings() {
 }
 
 function setSettingsTab(tab) {
-  const availableTabs = ['account', 'users', 'system', 'network', 'storage', 'logs', 'alerts', 'updates'];
+  const availableTabs = ['account', 'users', 'license', 'system', 'network', 'storage', 'logs', 'alerts', 'updates'];
   const requested = availableTabs.includes(tab) ? tab : 'account';
   const isAdmin = authState.role === 'admin';
   const adminOnlyTabs = ['users', 'storage', 'logs', 'alerts', 'updates'];
@@ -2370,6 +2364,18 @@ function syncEncodingControls(form = $('#pipelineForm')) {
     else control.removeAttribute('aria-disabled');
   }
 
+  if (encoderProfile.encoder==='h264_nvenc' && elements.level?.value==='4.2' &&
+      elements.outputResolution?.value==='1920x1080' && Number(elements.fps?.value)>=59 &&
+      Number(elements.referenceFrames?.value)>2) {
+    error='1080p 59.94/60 使用 3 个参考帧时，请将 Level 设为自动或 5.0。保留 4.2 时参考帧最多为 2。';
+    statusTone='error';
+  } else if (!copyMode && elements.profile?.value==='baseline' && Number(elements.bFrames?.value)>0) {
+    error='Baseline 不支持 B 帧，请改用 Main、High 或把 B 帧设为 0';
+    statusTone='error';
+  }
+  if (typeof pipelineReadOnly!=='undefined' && pipelineReadOnly && form?.querySelectorAll) {
+    syncLiveEncodingLocks(form,encoderProfile.encoder);
+  }
   const status = $('#encodingModeStatus');
   if (status) {
     const modeText = {
@@ -2381,6 +2387,9 @@ function syncEncodingControls(form = $('#pipelineForm')) {
       unsupported: '请选择明确的视频编码器',
     }[mode];
     status.textContent = error || modeText || '请选择明确的视频编码器';
+    if (!error && typeof liveEncodingEdit!=='undefined' && liveEncodingEdit?.legacyAutoLevel) {
+      status.textContent+=' · 原 Level 4.2 与参考帧冲突，当前使用自动 Level。点击刷新后保存。';
+    }
     status.classList.toggle('error', statusTone === 'error');
     status.classList.toggle('warning', statusTone === 'warning');
   }
@@ -2406,9 +2415,9 @@ function syncLiveDelayControls(form = $('#pipelineForm')) {
 
   const enabled = Boolean(delayEnabledControl.checked);
   const delaySeconds = Number(delaySecondsControl.value || 20);
-  delaySecondsControl.disabled = !enabled;
+  delaySecondsControl.disabled = !enabled || pipelineReadOnly;
   if (enabled) modeControl.value = 'shared-relay';
-  modeControl.disabled = enabled;
+  modeControl.disabled = enabled || pipelineReadOnly;
   modeControl.setAttribute('aria-disabled', String(enabled));
 
   if (estimate) {
@@ -2752,7 +2761,15 @@ function closeRoomForm() {
 function updatePipelineEditUi() {
   const editing = Boolean(editingPipelineId);
   const title = $('#pipelineForm h2');
-  if (title) title.textContent = pipelineReadOnly ? '查看分发任务' : editing ? '修改分发任务' : '创建分发任务';
+  if (title) title.textContent = liveEncodingEdit ? '直播中 · 调整分发编码' : pipelineReadOnly ? '查看分发任务' : editing ? '修改分发任务' : '创建分发任务';
+  const note=$('#pipelineForm .pipeline-form-heading p');
+  if(note)note.textContent=liveEncodingEdit?'点击底部「刷新」后应用到全部推流目标，成功后保留为任务设置。':'按信号链路逐项配置，未保存的内容会在模块切换时保留。';
+  const refresh=$('#refreshBtn');
+  refresh.classList.toggle('primary',Boolean(liveEncodingEdit));
+  refresh.textContent=liveEncodingEdit && pipelineSubmitPending?'正在应用…':'刷新';
+  refresh.disabled=pipelineSubmitPending || (pipelineReadOnly && !liveEncodingEdit);
+  const audioNote=$('[data-pipeline-panel="audio"] header p');
+  if(audioNote)audioNote.textContent=liveEncodingEdit?'直播中可调整 AAC 码率。更换编码、采样率或声道需要停播，确保接收端重新识别音频格式。':'直播输出默认使用 AAC 48 kHz 立体声。';
   const submit = $('#pipelineSubmitBtn');
   const cancel = $('#cancelPipelineEditBtn');
   if (pipelineReadOnly) {
@@ -2773,14 +2790,111 @@ function setPipelineSubmitPending(pending) {
   updatePipelineEditUi();
 }
 
+function syncLiveEncodingLocks(form, encoder) {
+  const live=Boolean(liveEncodingEdit);
+  for(const panel of form.querySelectorAll('[data-pipeline-panel]')){
+    const video=panel.dataset.pipelinePanel==='video';
+    const audio=panel.dataset.pipelinePanel==='audio';
+    panel.inert=!live || (!video && !audio) || pipelineSubmitPending;
+    if(!video && !audio)continue;
+    for(const field of panel.querySelectorAll('input,select')){
+      const name=field.name;
+      if(name==='videoEncoder'){
+        const copy=field.querySelector('option[value="copy"]');
+        if(copy)copy.disabled=live;
+      }
+      const locked=!live || (audio && (name!=='audioBitrateKbps' || form.elements.audioEncoder.value==='copy')) ||
+        (name==='multipass' && encoder!=='h264_nvenc') ||
+        (name==='tune' && !['libx264','h264_nvenc'].includes(encoder)) ||
+        (name==='maxBitrateKbps' && ['cbr','abr'].includes(form.elements.rateControl.value));
+      field.disabled=locked;
+      if(field._customSelect)field._customSelect.button.disabled=locked;
+    }
+  }
+  if(live && form.elements.rateControl.value==='cbr')form.elements.maxBitrateKbps.value=form.elements.bitrateKbps.value;
+}
+
+function liveEncodingValues(form){
+  const values={};
+  for(const field of form.querySelectorAll('[data-pipeline-panel="video"] [name], [name="audioBitrateKbps"]')){
+    if(field.closest('label')?.hidden || (field.disabled && field.name!=='maxBitrateKbps'))continue;
+    values[field.name]=field.type==='number'?field.valueAsNumber:field.value;
+  }
+  return values;
+}
+
+async function refreshLiveEncoding(){
+  const edit=liveEncodingEdit;
+  if(!edit || pipelineSubmitPending)return;
+  const form=$('#pipelineForm');
+  const {error}=syncEncodingControls(form);
+  if(error)return showPipelineValidationError(error);
+  const values=liveEncodingValues(form);
+  const changes={};
+  for(const [name,value] of Object.entries(values)){
+    const control=form.elements[name];
+    if(!control.validity.valid || value==='' || Number.isNaN(value)){
+      switchPipelineSection(name==='audioBitrateKbps'?'audio':'video');
+      control.focus();
+      control.reportValidity();
+      return;
+    }
+    if(edit.values[name]!==value)changes[name]=value;
+  }
+  if(edit.legacyAutoLevel)changes.level=values.level;
+  if(!Object.keys(changes).length)return showToast('编码参数没有变化');
+  if(changes.videoEncoder){
+    changes.preset=values.preset;
+    changes.tune=values.tune || 'none';
+  }
+  if(values.rateControl==='cbr' && (changes.bitrateKbps || changes.rateControl))changes.maxBitrateKbps=values.bitrateKbps;
+  const scene=findScene(edit.sceneId);
+  const warnings=[];
+  if(scene?.sourceType==='capture')warnings.push('采集卡重新打开时可能短暂显示无信号画面');
+  if(scene?.sourceType==='playlist' && (scene.playlist?.length>1 || scene.loop===false))warnings.push('当前播放列表会从头播放');
+  if(changes.outputResolution || changes.fps || changes.profile || changes.level)warnings.push('部分接收端可能需要重新缓冲');
+  if(warnings.length && !await uiConfirm(warnings.join('。')+'。确认刷新编码？'))return;
+  if(edit!==liveEncodingEdit || pipelineSubmitPending)return;
+  setPipelineSubmitPending(true);
+  syncLiveEncodingLocks(form,encoderFormProfile(form,resolveFormEncodingMode(form)).encoder);
+  $('#pipelineValidationSummary').hidden=true;
+  try{
+    const result=await api('/api/pipelines/'+encodeURIComponent(edit.id)+'/live-encoding',{
+      method:'POST',body:JSON.stringify({sceneId:edit.sceneId,switchedAt:edit.switchedAt,changes})
+    });
+    if(edit===liveEncodingEdit){
+      edit.values=values;
+      edit.legacyAutoLevel=false;
+      edit.switchedAt=result.program.switchedAt;
+      (state.programs ||= {})[edit.id]=result.program;
+    }
+    showToast(result.delaySeconds?'编码已保存，延时缓冲播完后生效':'编码已应用并保存');
+    await loadState().catch(()=>showToast('已应用，请重新加载任务状态'));
+  }catch(e){
+    if(edit===liveEncodingEdit){
+      $('#pipelineValidationSummary').textContent=e.message;
+      $('#pipelineValidationSummary').hidden=false;
+    }else showToast(e.message);
+  }finally{
+    setPipelineSubmitPending(false);
+    if(pipelineReadOnly)syncEncodingControls(form);
+  }
+}
+
 function setPipelineFormReadOnly(readonly) {
   pipelineReadOnly = Boolean(readonly);
   const form = $('#pipelineForm');
   if (!form) return;
+  if(!pipelineReadOnly){
+    liveEncodingEdit=null;
+    for(const panel of form.querySelectorAll('[data-pipeline-panel]'))panel.inert=false;
+    form.elements.videoEncoder.querySelector('option[value="copy"]').disabled=false;
+  }
   form.classList.toggle('is-readonly', pipelineReadOnly);
   const skipSelector = '#closePipelineFormBtn, [data-pipeline-section], #pipelinePreviousSectionBtn, #pipelineNextSectionBtn, #cancelPipelineEditBtn';
   form.querySelectorAll('input, select, textarea, button').forEach(control => {
     if (control.matches(skipSelector)) return;
+    if(pipelineReadOnly && liveEncodingEdit && control.closest('[data-pipeline-panel="video"],[data-pipeline-panel="audio"]'))return;
     if (pipelineReadOnly) {
       control.dataset.roDisabled = control.disabled ? '1' : '0';
       control.disabled = true;
@@ -2789,6 +2903,7 @@ function setPipelineFormReadOnly(readonly) {
       delete control.dataset.roDisabled;
     }
   });
+  if(pipelineReadOnly)syncEncodingControls(form);
   updatePipelineEditUi();
 }
 
@@ -3090,6 +3205,39 @@ function editLetter(item) {
   $('#letterOptions').parentElement.open = Boolean(item);
   drawLetter(item?.letter || {caption:''});
 }
+function imageOpacity(item) {
+  const value = Number(item?.opacity ?? 100);
+  return item?.letter || item?.browser || !Number.isFinite(value) ? 100 : Math.max(0, Math.min(100, value));
+}
+
+function imageOpacityControl(item, name, thumbnail) {
+  const label = document.createElement('label');
+  label.className = 'image-opacity';
+  label.innerHTML = '<span>不透明度</span><input type="range" min="0" max="100" step="1"><output></output>';
+  const slider = label.querySelector('input');
+  slider.setAttribute('aria-label', name + '不透明度');
+  slider.value = imageOpacity(item);
+  const paint = () => {
+    label.lastChild.value = slider.value + '%';
+    if (thumbnail) thumbnail.style.opacity = slider.value / 100;
+  };
+  slider.oninput = () => {
+    item.opacity = slider.valueAsNumber;
+    paint();
+    if (overlayLayoutState.scene === sceneDraft) {
+      const slides = item === sceneDraft.slideshow;
+      const activeGroup = (overlayLayoutState.kind === 'slideshow') === slides;
+      const index = slides ? 0 : sceneDraft.watermarks.indexOf(item);
+      const image = activeGroup
+        ? document.querySelector('#overlayLayoutLayers [data-index="' + index + '"] img')
+        : document.querySelector('#otherLayers')?.children[index];
+      if (image) image.style.opacity = item.opacity / 100;
+    }
+  };
+  paint();
+  return label;
+}
+
 function renderSceneSlides() {
   if (letterOwner !== sceneDraft) {
     letterOwner = sceneDraft;
@@ -3098,8 +3246,9 @@ function renderSceneSlides() {
   }
   const slides = sceneDraft.slideshow ||= {images:[], intervalMs:2000,transitionMs:0};
   const count = sceneDraft.watermarks.filter(x=>x.letter).length;
-  $('#layerCount').textContent = '图片 ' + (sceneDraft.watermarks.length-count) + '　幻灯片 ' + slides.images.length + '　文字 ' + count;
+  $('#layerCount').textContent = '图片 ' + sceneDraft.watermarks.filter(x=>!x.letter&&!x.browser).length + '　幻灯片 ' + slides.images.length + '　文字 ' + count;
   $('#slideDelay').value = slides.intervalMs;
+  $('#slideOpacity').replaceChildren(imageOpacityControl(slides, '图片幻灯片'));
   $('#placeSlides').disabled = !slides.images.length;
   $('#slideRows').replaceChildren(...slides.images.map((item,i)=>{
     const row = document.createElement('div');
@@ -3140,14 +3289,20 @@ function renderSceneWatermarks() {
     </div>
   </div>`).join('');
   $('#sceneWatermarkStatus').classList.remove('error');
-  $('#sceneWatermarkStatus').textContent = watermarks.length
-    ? `已添加 ${watermarks.length} 张，越靠后的水印层级越高。`
+  const imageCount = watermarks.filter(x=>!x.letter && !x.browser).length;
+  $('#sceneWatermarkStatus').textContent = imageCount
+    ? `已添加 ${imageCount} 张，越靠后的水印层级越高。`
     : '当前场景不叠加独立水印。';
   bindRendererActions($('#sceneWatermarkList'));
   document.querySelectorAll('#sceneWatermarkList .overlay-item-actions').forEach((actions,i)=>{
     const item=watermarks[i];
-    if (!item.letter) return;
-    actions.closest('.overlay-item').hidden=true;
+    const row = actions.closest('.overlay-item');
+    if (item.browser) { row.hidden = true; return; }
+    if (!item.letter) {
+      row.children[1].append(imageOpacityControl(item, item.name || '图片 ' + (i + 1), row.firstElementChild));
+      return;
+    }
+    row.hidden=true;
     const button=document.createElement('button');
     button.type='button';
     button.textContent='编辑文字';
@@ -3173,11 +3328,47 @@ function syncSceneLock() {
   const form = $('#sceneForm');
   if (!form) return;
   const locked = sceneLocked();
-  form.inert = locked;
+  const canAppend = locked && findScene(selectedSceneId)?.sourceType === 'playlist' && sceneDraft?.sourceType === 'playlist';
+  form.toggleAttribute('data-scene-locked',locked);
+  for(const item of form.querySelectorAll('[data-locked-sibling]')){
+    item.inert=false;
+    item.removeAttribute('data-locked-sibling');
+  }
+  form.inert = locked && !canAppend;
+  const addVideo = $('#openMediaPickerBtn');
+  addVideo.classList.toggle('primary',canAppend);
+  if(canAppend){
+    // Keep the existing picker accessible without enabling any other editor fields.
+    for(let node=addVideo;node && node!==form;node=node.parentElement){
+      for(const sibling of node.parentElement.children){
+        if(sibling===node || sibling.inert)continue;
+        sibling.inert=true;
+        sibling.setAttribute('data-locked-sibling','');
+      }
+    }
+  }
+  document.getElementById('advancedSceneTools')?.remove();
+  $('#resetSceneBtn').hidden = locked;
+  if (locked) {
+    const tools = document.createElement('div');
+    tools.id = 'advancedSceneTools';
+    tools.innerHTML = '<button type="button" disabled>仅查看</button><button type="button" class="primary">高级修改</button>';
+    const id = selectedSceneId;
+    tools.lastElementChild.onclick = () => openSceneAudio(id);
+    form.after(tools);
+    $('#saveSceneBtn').hidden = true;
+  } else $('#saveSceneBtn').hidden = false;
   document.querySelector('#liveBrowserTools')?.remove();
   if (form.parentElement.classList.contains('scene-editor-column') &&
-      !(locked && sceneDraft?.watermarks?.some(x=>x.browser))) {
+      !locked) {
     form.parentElement.replaceWith(form);
+  }
+  if (locked && !form.parentElement.classList.contains('scene-editor-column')) {
+    const column = document.createElement('div');
+    column.className = 'scene-editor-column';
+    column.style.minWidth = '0';
+    form.before(column);
+    column.append(form, $('#advancedSceneTools'));
   }
   if(locked && sceneDraft?.watermarks?.some(x=>x.browser)){
     const tools=document.createElement('div');tools.id='liveBrowserTools';form.parentElement.insertBefore(tools,form);
@@ -3194,7 +3385,7 @@ function syncSceneLock() {
   }
   syncSceneRailLocks();
   if (locked) {
-    $('#sceneFormTitle').textContent = '使用中 · 仅查看 · ' + sceneDraft.name;
+    $('#sceneFormTitle').textContent = (canAppend?'使用中 · 可添加视频 · ':'使用中 · 仅查看 · ') + sceneDraft.name;
     $('#deleteSceneBtn').hidden = true;
     $('#saveSceneBtn').disabled = true;
     $('#saveSceneBtn').textContent = '仅查看';
@@ -3489,7 +3680,20 @@ async function deleteScene(id) {
   showToast('场景已删除');
 }
 
+let mediaPickerTarget=null;
+let appendingLiveMedia=false;
 function openMediaPicker() {
+  if(appendingLiveMedia)return;
+  const locked=sceneLocked();
+  const live=locked && Object.values(state.programs || {}).find(p=>p?.sceneId===selectedSceneId);
+  if(locked && (!live?.pipelineId || !live.switchedAt || findScene(selectedSceneId)?.sourceType!=='playlist')){
+    return showToast('播出状态已变化，请刷新后重试');
+  }
+  mediaPickerTarget={sceneId:selectedSceneId,live:live && {pipelineId:live.pipelineId,switchedAt:live.switchedAt}};
+  $('#mediaPickerDialog h2 + p').textContent=locked
+    ? '视频将追加到列表末尾。确认后，当前分发任务会从第一条视频重新播放。'
+    : '选中的视频会追加到当前列表末尾。';
+  $('#confirmMediaSelectionBtn').textContent=locked?'添加并从头播放':'添加所选视频';
   const assets = state.mediaAssets || [];
   $('#mediaPickerList').innerHTML = assets.map(asset => `<label class="media-picker-item">
     <input type="checkbox" value="${escapeHtml(asset.id)}">
@@ -3500,9 +3704,50 @@ function openMediaPicker() {
   if (!dialog.open) dialog.showModal();
 }
 
-function confirmMediaSelection() {
+async function confirmMediaSelection() {
+  if(appendingLiveMedia || !mediaPickerTarget)return;
   const selected = $$('#mediaPickerList input[type="checkbox"]:checked').map(input => input.value);
   if (!selected.length) return uiAlert('请至少选择一个视频');
+  const {sceneId,live}=mediaPickerTarget;
+  const dialog=$('#mediaPickerDialog');
+  if(sceneId!==selectedSceneId || Boolean(live)!==sceneLocked() || sceneDraft?.sourceType!=='playlist'){
+    dialog.close();
+    return uiAlert('场景状态已变化，请重新选择视频');
+  }
+  if(live){
+    const confirm=$('#confirmMediaSelectionBtn');
+    appendingLiveMedia=true;
+    confirm.disabled=true;
+    confirm.textContent='正在更新播放列表…';
+    $('#closeMediaPickerBtn').disabled=$('#cancelMediaSelectionBtn').disabled=true;
+    $('#mediaPickerList').inert=true;
+    dialog.oncancel=e=>e.preventDefault();
+    try{
+      const result=await api('/api/scenes/'+encodeURIComponent(sceneId)+'/append-live-media',{
+        method:'POST',body:JSON.stringify({...live,mediaIds:selected})
+      });
+      const scene=findScene(sceneId);
+      if(scene)scene.playlist=result.playlist.slice();
+      if(selectedSceneId===sceneId && sceneDraft){
+        sceneDraft.playlist=result.playlist.slice();
+        renderScenePlaylist();
+      }
+      if(state.programs?.[live.pipelineId]?.switchedAt===live.switchedAt)state.programs[live.pipelineId]=result.program;
+      dialog.close();
+      showToast('已添加 '+selected.length+' 条视频，正在从列表开头播放');
+      await loadState().catch(()=>showToast('视频已添加，请刷新页面查看最新状态'));
+    }catch(error){
+      dialog.close();
+      await uiAlert(error.message);
+    }finally{
+      appendingLiveMedia=false;
+      dialog.oncancel=null;
+      $('#mediaPickerList').inert=false;
+      $('#closeMediaPickerBtn').disabled=$('#cancelMediaSelectionBtn').disabled=confirm.disabled=false;
+      confirm.textContent='添加并从头播放';
+    }
+    return;
+  }
   for (const mediaId of selected) sceneDraft.playlist = appendSceneMedia(sceneDraft.playlist, mediaId);
   $('#mediaPickerDialog').close();
   renderScenePlaylist();
@@ -3821,6 +4066,7 @@ function renderSwitcherPreviewOverlays(scene) {
       image.style.width = `${layout.width / 1920 * 100}%`;
       image.style.height = 'auto';
     };
+    image.style.opacity=imageOpacity(item)/100;
     image.style.clipPath=cropStyle(item.crop);
     image.onload = position;
     image.src = item.url || '';
@@ -3833,6 +4079,7 @@ function renderSwitcherPreviewOverlays(scene) {
     const layout=slides.layout || {x:0,y:0,width:1920};
     img.style.cssText='left:'+layout.x/19.2+'%;top:'+layout.y/10.8+'%;width:'+layout.width/19.2+'%;height:auto';
     let i=0;
+    img.style.opacity=imageOpacity(slides)/100;
     img.style.clipPath=cropStyle(slides.crop);
     img.src=slides.images[0].url;
     images.push(img);
@@ -4109,8 +4356,7 @@ async function openStudioSwitcher(pipelineId) {
   const pipeline = (state.pipelines || []).find(item => item.id === pipelineId);
   const available = runningStudioPipelines(state.pipelines || [], state.monitor || {}).some(item => item.id === pipelineId);
   if (!pipeline || !available) return uiAlert('切换台只支持正在运行的共享转推任务');
-  await releaseStudioSwitcher();
-  await releasePipelineCardMonitor(pipelineId);
+  const cleanup = Promise.all([releaseStudioSwitcher(), releasePipelineCardMonitor(pipelineId)]);
   const s = studioSwitcherState;
   s.pipelineId = pipelineId;
   s.program = state.programs?.[pipelineId];
@@ -4122,7 +4368,12 @@ async function openStudioSwitcher(pipelineId) {
   renderSwitcherSceneOptions();
   const dialog = $('#studioSwitcherDialog');
   if (!dialog.open) dialog.showModal();
-  await Promise.all([startProgramMonitor(), refreshSwitcherState(s)]);
+  await Promise.all([
+    refreshSwitcherState(s),
+    cleanup.then(() => {
+      if (dialog.open && s === studioSwitcherState && s.pipelineId === pipelineId) return startProgramMonitor();
+    }),
+  ]);
 }
 
 async function switchSceneToProgram() {
@@ -4146,7 +4397,7 @@ async function switchSceneToProgram() {
     if (s !== studioSwitcherState) return;
     s.program = program;
     (state.programs ||= {})[s.pipelineId] = program;
-    if (sceneDraft && Boolean($('#sceneForm')?.inert) !== sceneLocked()) renderSceneWorkspace();
+    if (sceneDraft && Boolean($('#sceneForm')?.hasAttribute('data-scene-locked')) !== sceneLocked()) renderSceneWorkspace();
     else syncSceneRailLocks();
     startProgramMonitor();
     preferred = previous;
@@ -5638,6 +5889,7 @@ function syncPipelineCardMonitors() {
 }
 
 function renderPipelineCards() {
+  queueMicrotask(syncAudioMarks);
   if (cardReorderState.collection === 'pipelines') return;
   const switchableIds = new Set(runningStudioPipelines(state.pipelines || [], state.monitor || {}).map(item => item.id));
   const pipelines = state.pipelines || [];
@@ -5776,6 +6028,38 @@ function renderPipelineCards() {
   syncPipelineCardMonitors();
 }
 
+document.addEventListener('click', async event => {
+  const btn = event.target.closest('[data-bind-target]');
+  if (!btn || btn.disabled) return;
+  event.preventDefault();
+  event.stopPropagation();
+  btn.disabled = true;
+  try {
+    const destinationId = btn.dataset.bindTarget;
+    let id = btn.dataset.boundTask;
+    const attach = !id;
+    const name = state.destinations.find(d => d.id === destinationId)?.name;
+    if (attach) {
+      const live = (state.monitor?.activePipelines || []).filter(t => ['running','fallback'].includes(t.status));
+      const tasks = state.pipelines.filter(t => live.some(x => x.pipelineId === t.id));
+      if (!tasks.length) return uiAlert('当前没有在播的分发任务');
+      const dialog = document.createElement('dialog');
+      dialog.style.cssText = 'width:min(420px,92vw);padding:24px;border:1px solid var(--line);border-radius:16px;color:inherit;background:var(--panel,Canvas)';
+      dialog.innerHTML = '<form method="dialog" style="display:grid;gap:18px"><strong>关联分发任务 · '+escapeHtml(name)+'</strong><select required><option value="">请选择在播任务</option></select><div style="display:flex;justify-content:flex-end;gap:8px"><button formnovalidate value="cancel">取消</button><button class="primary" value="ok">确认关联并推流</button></div></form>';
+      const picker = dialog.querySelector('select');
+      for (const t of tasks) picker.add(new Option(t.name,t.id));
+      document.body.append(dialog);
+      await new Promise(resolve => { dialog.onclose = resolve; dialog.showModal(); });
+      id = picker.value;
+      dialog.remove();
+      if (dialog.returnValue !== 'ok' || !id) return;
+    } else if (!await uiConfirm('取消“'+name+'”与“'+state.pipelines.find(t=>t.id===id)?.name+'”的关联？该目标将停止推流。','取消关联',true,'确认取消关联')) return;
+    await api('/api/pipelines/'+encodeURIComponent(id)+'/bind-target',{method:'POST',body:JSON.stringify({destinationId,attach})});
+    await loadState();
+  } catch (error) { uiAlert(error.message); }
+  finally { btn.disabled = false; }
+},true);
+
 function renderDestinations() {
   if (cardReorderState.collection === 'destinations') return;
   const destinations = state.destinations || [];
@@ -5794,9 +6078,9 @@ function renderDestinations() {
     const boundMarkup = boundPipelines.length
       ? boundPipelines.map(p => {
           const pActive = pipelineStatusIsActive(pipelineRuntimeStatus(p));
-          return `<button type="button" class="endpoint-bound-pill ${pActive ? 'is-live' : ''}" data-action="edit-pipeline" data-id="${escapeHtml(p.id)}" title="点击跳转到分发任务：${escapeHtml(p.name)}"><i></i>${escapeHtml(p.name)}</button>`;
+          return `<button type="button" class="endpoint-bound-pill ${pActive ? 'is-live' : ''}" data-action="edit-pipeline" data-id="${escapeHtml(p.id)}" title="点击跳转到分发任务：${escapeHtml(p.name)}"><i></i>${escapeHtml(p.name)}</button><button type="button" class="endpoint-bound-pill" data-bind-target="${escapeHtml(d.id)}" data-bound-task="${escapeHtml(p.id)}">取消关联</button>`;
         }).join('')
-      : '<span class="endpoint-unbound">暂未绑定分发任务</span>';
+      : `<button type="button" class="endpoint-bound-pill" data-bind-target="${escapeHtml(d.id)}" ${enabled ? '' : 'disabled'}>＋ 关联分发任务</button>`;
 
     return `<article class="entity-control-card output-target-card ${enabled ? 'enabled' : 'disabled'} ${liveBound ? 'is-streaming' : ''}" data-order-id="${escapeHtml(d.id)}">
       <header class="entity-card-topbar">
@@ -8333,15 +8617,84 @@ async function duplicatePipeline(id) {
   }
 }
 
-async function refreshPipelineProgram(id) {
-  const pipeline = (state.pipelines || []).find(item => item.id === id);
-  if (!pipeline) return;
-  try {
-    await loadState();
-    showToast('当前 Program 已刷新');
-  } catch (error) {
-    showToast(error.message);
+const audioBusy = new Set();
+function audioMark(p) {
+  const live = state.programs?.[p.id];
+  const scene = live?.pendingAudio;
+  const a = live?.appliedAudio;
+  return scene && a && (a.offsetMs !== (scene.offsetMs || 0) || a.gainDb !== (scene.gainDb || 0) || a.mute !== !!scene.mute)
+    ? '待应用 · '+(scene.offsetMs || 0)+' ms / '+(scene.gainDb || 0)+' dB'+(scene.mute?' / 静音':'') : '';
+}
+function syncAudioMarks(){
+  for(const btn of document.querySelectorAll('[data-action="refresh-program"]')){
+    const p=state.pipelines.find(x=>x.id===btn.dataset.id);
+    if(!p)continue;
+    const mark=audioMark(p);
+    btn.title=mark || '刷新当前播出内容';
+    btn.classList.toggle('audio-pending',!!mark);
+    btn.classList.toggle('audio-busy',audioBusy.has(p.id));
+    btn.disabled=audioBusy.has(p.id);
   }
+}
+function openSceneAudio(id){
+  const scene=findScene(id);
+  if(!scene)return;
+  const live=Object.values(state.programs || {}).find(p=>p?.sceneId===id);
+  if(!live?.pipelineId || !live.switchedAt)return showToast('播出状态已变化，请刷新后重试');
+  const {pipelineId,switchedAt}=live;
+  const audio=live.pendingAudio || live.appliedAudio || scene;
+  const dlg=$('#audioAdjust'),form=dlg.querySelector('form');
+  dlg.querySelector('h2').textContent='高级修改 · '+scene.name;
+  const set=(key,val)=>{form.elements[key].value=val;form.elements[key+'Range'].value=val};
+  for(const key of ['offsetMs','gainDb']){
+    set(key,audio[key]||0);
+    const n=form.elements[key],r=form.elements[key+'Range'];
+    r.oninput=()=>n.value=r.value;
+    n.oninput=()=>{if(n.validity.valid)r.value=n.value};
+  }
+  form.elements.mute.checked=!!audio.mute;
+  form.querySelector('[data-defaults]').onclick=()=>{
+    set('offsetMs',scene.offsetMs??0);
+    set('gainDb',scene.gainDb??0);
+    form.elements.mute.checked=!!scene.mute;
+  };
+  form.querySelector('[data-close]').onclick=()=>dlg.close();
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const submit=form.querySelector('[type=submit]');
+    submit.disabled=true;
+    const patch={offsetMs:form.elements.offsetMs.valueAsNumber,gainDb:form.elements.gainDb.valueAsNumber,mute:form.elements.mute.checked};
+    try{
+      const program=await api('/api/scenes/'+encodeURIComponent(id)+'/live-audio',{
+        method:'POST',body:JSON.stringify({...patch,pipelineId,switchedAt})
+      });
+      if(state.programs?.[pipelineId]?.switchedAt===switchedAt)state.programs[pipelineId]=program;
+      dlg.close();
+      syncAudioMarks();
+      showToast('已暂存，请在分发任务点击刷新应用');
+    }catch(err){showToast(err.message)}finally{submit.disabled=false}
+  };
+  dlg.dataset.theme=document.querySelector('.console-app')?.dataset.theme || 'light';
+  dlg.showModal();
+}
+async function refreshPipelineProgram(id) {
+  if(audioBusy.has(id))return;
+  const p=state.pipelines.find(x=>x.id===id);
+  const sceneId=state.programs?.[id]?.sceneId;
+  if(!p || !sceneId || !pipelineStatusIsActive(pipelineRuntimeStatus(p))){
+    await loadState();showToast('已更新任务状态');return;
+  }
+  const scene=findScene(sceneId);
+  if(scene?.sourceType==='capture' && !await uiConfirm('刷新采集卡会短暂播出无信号画面，是否继续？'))return;
+  if(scene?.sourceType==='playlist' && (scene.playlist?.length>1 || scene.loop===false) && !await uiConfirm('刷新此播放列表会从头播放，是否继续？'))return;
+  audioBusy.add(id);syncAudioMarks();
+  try{
+    const program=await api('/api/pipelines/'+encodeURIComponent(id)+'/refresh-live',{method:'POST',body:JSON.stringify({sceneId,switchedAt:state.programs?.[id]?.switchedAt})});
+    state.programs[id]=program;
+    showToast('已刷新直播源，音频设置已应用');
+    await loadState();
+  }catch(error){showToast(error.message)}
+  finally{audioBusy.delete(id);syncAudioMarks()}
 }
 
 async function deleteItem(collection, id) {
@@ -8414,6 +8767,12 @@ async function editRoom(id) {
 function editPipeline(id) {
   const pipeline = (state.pipelines || []).find(item => item.id === id);
   if (!pipeline) return uiAlert('未找到分发任务');
+  setPipelineFormReadOnly(false);
+  const current=state.programs?.[id];
+  if(pipelineRuntimeStatus(pipeline)==='running' && current?.sceneId && current.switchedAt &&
+      authState.role!=='viewer' && pipeline.mode!=='direct' && pipeline.settings?.live?.videoEncoder!=='copy'){
+    liveEncodingEdit={id,sceneId:current.sceneId,switchedAt:current.switchedAt,legacyAutoLevel:current.legacyAutoLevel};
+  }
   if (['running', 'starting', 'fallback', 'draining'].includes(pipelineRuntimeStatus(pipeline))) {
     pipelineReadOnly = true;
   } else {
@@ -8436,6 +8795,7 @@ function editPipeline(id) {
   updateInputFields();
 
   fillSettingsForm(form, pipeline.settings || {});
+  if(liveEncodingEdit?.legacyAutoLevel)form.elements.level.value='auto';
   const settings = pipeline.settings || {};
   pipelineNoSignalImage = settings.noSignalImage && settings.noSignalImage.path
     ? { ...settings.noSignalImage }
@@ -8462,6 +8822,10 @@ function editPipeline(id) {
   }
   switchPipelineSection('basic', { focus: false });
   setPipelineFormReadOnly(pipelineReadOnly);
+  if(liveEncodingEdit){
+    liveEncodingEdit.values=liveEncodingValues(form);
+    switchPipelineSection('video',{focus:false});
+  }
   show('distribution');
   setPipelineFormVisible(true);
 }
@@ -8654,7 +9018,7 @@ $('#roomForm').addEventListener('submit', async event => {
 
 $('#pipelineForm').addEventListener('submit', async event => {
   event.preventDefault();
-  if (pipelineReadOnly) return uiAlert('任务正在运行，已切换为只读查看，如需修改请先停止任务');
+  if (pipelineReadOnly) return showToast(liveEncodingEdit?'请点击底部「刷新」应用编码参数':'当前任务仅可查看');
   if (pipelineSubmitPending) return;
   const delayState = syncLiveDelayControls(event.target);
   const fd = new FormData(event.target);
@@ -8926,6 +9290,7 @@ function cropStyle(c={}){
 function cropHandles(layer,target,active){
   const img=layer.querySelector('img');
   const c=target.crop||{};
+  img.style.opacity=imageOpacity(target)/100;
   img.style.clipPath=cropStyle(c);
   if(!active||!overlayLayoutState.scene||!overlayLayoutState.editing)return;
   for(const [edge,opposite] of [['top','bottom'],['bottom','top'],['left','right'],['right','left']]){
@@ -8998,8 +9363,10 @@ function showOtherLayers(){
     img.onload=()=>{
       const l=normalizeEditorLayout(layout,{width:img.naturalWidth,height:img.naturalHeight});
       img.style.cssText='position:absolute;left:'+l.x/19.2+'%;top:'+l.y/10.8+'%;width:'+l.width/19.2+'%;height:auto';
+      const layer = st.kind === 'watermark' ? slides : item;
+      img.style.opacity = imageOpacity(layer) / 100;
+      img.style.clipPath = cropStyle(layer.crop || {});
     };
-    img.style.clipPath=cropStyle(item.crop||(!item.letter && st.kind==='watermark'?slides.crop:null)||{});
     img.src=item.url;
     other.append(img);
     return img;
@@ -9502,7 +9869,15 @@ $('#monitorDetailDialog').addEventListener('close', () => {
     loading: false,
   };
 });
-$('#refreshBtn').addEventListener('click', loadState);
+$('#refreshBtn').addEventListener('click',()=>pipelineReadOnly?refreshLiveEncoding():loadState());
+$('#pipelineForm').addEventListener('input',event=>{
+  if(liveEncodingEdit && event.target.name==='bitrateKbps' && event.currentTarget.elements.rateControl.value==='cbr'){
+    event.currentTarget.elements.maxBitrateKbps.value=event.target.value;
+  }
+});
+$('#pipelineForm').addEventListener('change',event=>{
+  if(['level','referenceFrames','outputResolution','fps','profile','bFrames'].includes(event.target.name))syncEncodingControls(event.currentTarget);
+});
 $('#loginForm').addEventListener('submit', submitLogin);
 $('#userMenuButton').addEventListener('click', event => {
   event.stopPropagation();
@@ -9563,112 +9938,93 @@ $('#cleanupStorageBtn').addEventListener('click', async () => {
     await api('/api/storage/cleanup', { method: 'POST', body: JSON.stringify({ confirm: true }) });
   });
 });
-$('#checkUpdateBtn').addEventListener('click', async () => {
-  const status = $('#updateStatus');
-  const checkButton = $('#checkUpdateBtn');
-  const applyButton = $('#applyUpdateBtn');
-  checkedGithubUpdate = null;
-  applyButton.hidden = true;
-  applyButton.disabled = true;
-  checkButton.disabled = true;
-  status.textContent = '正在读取 GitHub main 版本…';
-  status.classList.remove('error');
+function patchMessage(message, error=false) {
+  const status=$('#updateStatus');
+  status.classList.toggle('error',error);
+  status.textContent=message;
+}
+function renderPatch() {
+  const busy=patchPending || ['queued','running'].includes(patchState.state);
+  $('#selectPatchBtn').disabled=busy || !patchState.currentVersion;
+  $('#applyUpdateBtn').disabled=busy || !patchInfo;
+  $('#rollbackPatchBtn').disabled=busy || !patchState.previous;
+  const facts=[['当前版本',patchState.currentVersion || '读取中'],['可回退版本',patchState.previous || '暂无']];
+  if (patchInfo) facts.push(['目标版本',patchInfo.version],['更新说明',patchInfo.notes]);
+  renderSettingsFacts('#updateInfoFacts',facts);
+  $('#patchHistory').hidden=!patchState.history?.length;
+  renderSettingsFacts('#patchHistoryFacts',(patchState.history||[]).map(x=>[localDateTime(x.at),x.from+' → '+x.to]));
+}
+function showPatchState(value) {
+  patchState=value;
+  if (patchInfo?.from!==value.currentVersion) patchInfo=null;
+  if (!patchInfo) patchMessage(value.message || '支持 .hup 文件，最大 32 MB',['failed','rolled-back'].includes(value.state));
+  renderPatch();
+}
+$('#selectPatchBtn').addEventListener('click',()=>$('#patchFile').click());
+$('#patchFile').addEventListener('change',async event=>{
+  const file=event.target.files[0];
+  event.target.value='';
+  if (!file || patchPending) return;
+  patchInfo=null;
+  patchPending=true;
+  renderPatch();
   try {
-    const result = await api('/api/system-update-check');
-    renderSettingsFacts('#updateInfoFacts', [
-      ['当前版本', result.currentVersion],
-      ['本机提交', result.currentCommit ? result.currentCommit.slice(0, 12) : '无法识别'],
-      ['工作树', result.workingTreeClean ? '干净' : '有未提交改动'],
-      ['GitHub main', result.latestCommit.slice(0, 12)],
-      ['最新提交说明', result.latestMessage || '—'],
-      ['提交时间', result.committedAt ? localDateTime(result.committedAt) : '—'],
-      ['仓库访问', result.authenticationRequired ? '需要凭据' : '公开仓库，无需凭据'],
-    ]);
-    if (!result.supported) {
-      status.textContent = result.repositoryConfigured
-        ? '当前安装目录不是 main 分支 Git 工作树，暂不支持在线更新。'
-        : '当前 origin 不是受信任的 StreamHub GitHub 仓库，暂不支持在线更新。';
-      status.classList.add('error');
-    } else if (!result.workingTreeClean) {
-      status.textContent = '检测到服务器有未提交改动或未跟踪文件。为避免覆盖本机内容，在线更新已禁用；请先将工作树同步到干净的 Git 版本。';
-      status.classList.add('error');
-    } else if (result.updateAvailable === true) {
-      checkedGithubUpdate = result;
-      applyButton.textContent = `更新到 ${result.latestCommit.slice(0, 12)}`;
-      applyButton.hidden = false;
-      applyButton.disabled = false;
-      status.textContent = `发现 GitHub main 新提交：${result.latestMessage || result.latestCommit.slice(0, 12)}。`;
-      const link = document.createElement('a');
-      link.href = result.commitUrl;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.textContent = '查看提交';
-      status.append(' ', link);
-    } else if (result.updateAvailable === false) {
-      status.textContent = '当前已是 GitHub main 最新版本。';
-    } else {
-      status.textContent = '已读取云端版本，但无法比较本机提交。';
-      status.classList.add('error');
-    }
-  } catch (error) {
-    status.textContent = error.message || '无法检查版本';
-    status.classList.add('error');
-  } finally {
-    checkButton.disabled = false;
-  }
+    if (!/\.hup$/i.test(file.name) || file.size>33554432) throw Error('请选择不超过 32 MB 的 .hup 补丁');
+    patchMessage('正在上传并校验签名…');
+    patchInfo=await api('/api/offline-patch/upload',{method:'POST',headers:{'content-type':'application/octet-stream'},body:file});
+    patchMessage(file.name+' · 签名及版本校验通过');
+  } catch(e) {patchMessage(e.message,true)}
+  finally {patchPending=false;renderPatch()}
 });
-$('#applyUpdateBtn').addEventListener('click', () => {
-  if (!checkedGithubUpdate || githubUpdatePending) return;
-  $('#applyUpdateCommit').textContent = `目标提交：${checkedGithubUpdate.latestCommit}`;
-  const status = $('#applyUpdateStatus');
-  status.hidden = true;
-  status.classList.remove('is-error');
-  status.textContent = '';
-  $('#confirmApplyUpdateBtn').disabled = false;
-  $('#confirmApplyUpdateBtn').textContent = '确认更新';
-  $('#cancelApplyUpdateBtn').disabled = false;
-  const dialog = $('#applyUpdateDialog');
-  if (!dialog.open) dialog.showModal();
+function confirmPatch(action) {
+  if (patchPending) return;
+  const back=action==='rollback';
+  const version=back?patchState.previous:patchInfo?.version;
+  if (!version) return;
+  patchAction={action,target:back?version:patchInfo.id,confirm:true,currentVersion:patchState.currentVersion};
+  $('#applyUpdateTitle').textContent=back?'回退到上一版本？':'安装此补丁？';
+  $('#applyUpdateCommit').textContent=patchState.currentVersion+' → '+version;
+  $('#applyUpdateStatus').hidden=true;
+  $('#confirmApplyUpdateBtn').textContent=back?'确认回退':'确认升级';
+  $('#applyUpdateDialog').showModal();
   $('#cancelApplyUpdateBtn').focus();
-});
-$('#cancelApplyUpdateBtn').addEventListener('click', () => {
-  if (!githubUpdatePending) $('#applyUpdateDialog').close();
-});
-$('#confirmApplyUpdateBtn').addEventListener('click', async () => {
-  if (!checkedGithubUpdate || githubUpdatePending) return;
-  githubUpdatePending = true;
-  const status = $('#applyUpdateStatus');
-  const confirmButton = $('#confirmApplyUpdateBtn');
-  const cancelButton = $('#cancelApplyUpdateBtn');
-  confirmButton.disabled = true;
-  cancelButton.disabled = true;
-  confirmButton.textContent = '正在启动更新…';
-  status.hidden = false;
-  status.classList.remove('is-error');
-  status.textContent = '正在检查运行任务并创建更新请求。';
+}
+$('#applyUpdateBtn').addEventListener('click',()=>confirmPatch('install'));
+$('#rollbackPatchBtn').addEventListener('click',()=>confirmPatch('rollback'));
+$('#cancelApplyUpdateBtn').addEventListener('click',()=>$('#applyUpdateDialog').close());
+$('#applyUpdateDialog').addEventListener('cancel',event=>{if(patchPending)event.preventDefault()});
+$('#confirmApplyUpdateBtn').addEventListener('click',async()=>{
+  if (!patchAction || patchPending) return;
+  patchPending=true;
+  renderPatch();
+  $('#cancelApplyUpdateBtn').disabled=$('#confirmApplyUpdateBtn').disabled=true;
+  const status=$('#applyUpdateStatus');
   try {
-    await api('/api/system-update', {
-      method: 'POST',
-      body: JSON.stringify({ confirm: true, targetCommit: checkedGithubUpdate.latestCommit }),
-    });
+    const task=await api('/api/offline-patch/apply',{method:'POST',body:JSON.stringify(patchAction)});
     $('#applyUpdateDialog').close();
-    const updateStatus = $('#updateStatus');
-    updateStatus.classList.remove('error');
-    updateStatus.classList.add('warning');
-    updateStatus.textContent = '更新已启动。代码安装完成并重启服务后，请刷新页面并重新登录。';
-    $('#applyUpdateBtn').disabled = true;
-    $('#checkUpdateBtn').disabled = true;
-  } catch (error) {
-    githubUpdatePending = false;
+    patchInfo=null;
+    patchMessage('正在升级，服务重启后请重新登录查看结果…');
+    for (let n=0;n<90;n++) {
+      await new Promise(resolve=>setTimeout(resolve,1500));
+      try {
+        const result=await api('/api/offline-patch/status');
+        if (result.job===task.job && !['running','queued'].includes(result.state)) {
+          showPatchState(result);
+          if (result.state==='success') location.reload();
+          return;
+        }
+      } catch(e) {if(e.status===401) {location.reload();return}}
+    }
+    patchMessage('暂时无法确认升级结果，请刷新页面查看状态',true);
+  } catch(e) {
+    status.hidden=false;
     status.classList.add('is-error');
-    status.textContent = error.message || '无法启动更新';
-    confirmButton.disabled = false;
-    confirmButton.textContent = '重试';
-    cancelButton.disabled = false;
+    status.textContent=e.message;
+  } finally {
+    patchPending=false;
+    $('#cancelApplyUpdateBtn').disabled=$('#confirmApplyUpdateBtn').disabled=false;
+    renderPatch();
   }
-});
-$('#applyUpdateDialog').addEventListener('cancel', event => {
-  if (githubUpdatePending) event.preventDefault();
 });
 $('#revokeOtherSessionsBtn').addEventListener('click', () => refreshSecuritySettings(
   '#sessionsStatus', '其他会话已退出', () => api('/api/auth/sessions', { method: 'DELETE' }),
@@ -9799,7 +10155,7 @@ function startPolling() {
           for (const item of monitor.activePipelines || monitor.pipelines || []) {
             if (Object.hasOwn(item, 'program')) (state.programs ||= {})[item.pipelineId || item.id] = item.program;
           }
-          if (sceneDraft && Boolean($('#sceneForm')?.inert) !== sceneLocked()) renderSceneWorkspace();
+          if (sceneDraft && Boolean($('#sceneForm')?.hasAttribute('data-scene-locked')) !== sceneLocked()) renderSceneWorkspace();
           else if (sceneDraft) syncSceneRailLocks();
           if (!$('#inputPreviewDialog').open) {
             renderMonitor(state.monitor);

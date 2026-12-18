@@ -39,7 +39,7 @@ const {
 } = require('./monitorHistoryStore');
 const { MonitorHistoryQueryCoordinator } = require('./monitorHistoryQueryCoordinator');
 const { createId, ensureDir } = require('./store');
-const { prepareSlideshowCache } = require('./slideshowCache');
+const { prepareSlideshowCache, backgroundRunner } = require('./slideshowCache');
 const { prepareFallbackImage: prepareFallbackImageAsset } = require('./fallbackImageCache');
 const { resolveMediaBinaries } = require('./mediaBinaries');
 const { checkDecklinkAvailability } = require('./decklink');
@@ -80,7 +80,12 @@ const COPY_ENCODER_METRIC_KEYS = [
   'encoderSpeed',
 ];
 
+function isRtmpPull(source) {
+  return /^rtmps?:\/\//i.test(source?.url || source?.input || source?.target || '');
+}
+
 function sourceFailureFallbackDelay(session = {}, now = Date.now()) {
+  if (isRtmpPull(session.source)) return 250;
   const startedAt = Number(session.startedAt) || now;
   const remainingStartupGrace = Math.max(0, STARTUP_FALLBACK_GRACE_MS - (now - startedAt));
   return session.status === 'running'
@@ -545,6 +550,82 @@ function dropMetricsForSpan(firstPoint, lastPoint, targetFps, windowSec) {
   };
 }
 
+const encodingRanges = {
+  bitrateKbps:[100,200000], maxBitrateKbps:[100,400000], bufferSizeKbps:[100,800000],
+  audioBitrateKbps:[64,512], crf:[0,51], keyframeSec:[0.5,10,0.5], bFrames:[0,4], referenceFrames:[1,16],
+};
+const encodingChoices = {
+  videoEncoder:['auto','libx264','h264_nvenc','h264_qsv','h264_amf'],
+  rateControl:['cbr','vbr','abr','crf'], outputResolution:['640x360','854x480','1280x720','1920x1080'],
+  fps:['25','30','50','59.94','60'], profile:['baseline','main','high'],
+  level:['auto','3.1','4.0','4.1','4.2','5.0','5.1','5.2','6.0','6.1','6.2'],
+  preset:['p1','p2','p3','p4','p5','p6','p7','ultrafast','superfast','veryfast','faster','fast','medium','slow','slower','veryslow','speed','balanced','quality'],
+  tune:['none','ll','ull','hq','lossless','zerolatency','film','animation','grain'],
+  multipass:['disabled','qres','fullres'],
+};
+
+function encodingChanges(changes) {
+  const fail = message => { throw Object.assign(new Error(message),{statusCode:400}); };
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes) || !Object.keys(changes).length) fail('没有可应用的编码修改');
+  const live = {}, video = {};
+  for (const [key,value] of Object.entries(changes)) {
+    if (Object.hasOwn(encodingRanges,key)) {
+      const [min,max,step=1] = encodingRanges[key];
+      if (!Number.isFinite(value) || value<min || value>max || !Number.isInteger(value/step)) fail('编码参数超出可用范围');
+    } else if (!Object.hasOwn(encodingChoices,key) || !encodingChoices[key].includes(value)) {
+      fail('该参数不能在当前直播连接中修改');
+    }
+    if (key==='audioBitrateKbps') continue;
+    if (key==='outputResolution' || key==='fps') video[key]=value;
+    else live[key]=value;
+  }
+  return base => {
+    const result={...base,live:{...base?.live,...live},video:{...base?.video,...video}};
+    if (changes.audioBitrateKbps!==undefined) {
+      const tracks=[...(base?.audio?.tracks || [])];
+      tracks[0]={...tracks[0],bitrateKbps:changes.audioBitrateKbps};
+      result.audio={...base?.audio,tracks};
+    }
+    return result;
+  };
+}
+
+// DeckLink logs signal recovery at the input, before the encoder drains the
+// invalid pictures already in its queue. On a slow lock, wait for the next
+// clean IDR after that queue (and any cloned audio-advance frames) has drained.
+function captureSignalGate(transition, source, settings) {
+  let lostAt = null;
+  let timer;
+  const cancel = () => { clearTimeout(timer); timer = undefined; };
+  return {
+    lost() {
+      cancel();
+      lostAt = performance.now();
+      transition.setSignalLost(true);
+    },
+    recovered(message) {
+      cancel();
+      const frame = Number(/#(\d+)/.exec(message || '')?.[1]);
+      const slow = lostAt !== null && source.capture?.backend === 'decklink' &&
+        (performance.now() - lostAt >= 320 || frame >= 20);
+      lostAt = null;
+      if (!slow) return transition.setSignalLost(false);
+      const clonedMs = Math.max(0, -(settings.audio?.offsetMs || 0));
+      const fps = Number(settings.video?.fps) || 30;
+      const queueMs = 250 + Math.ceil(1000 * ((settings.live?.lookahead ? 20 : 0) +
+        Number(settings.live?.bFrames || 0)) / fps);
+      timer = setTimeout(() => transition.setSignalLost(false), queueMs + clonedMs);
+      timer.unref?.();
+    },
+    cancel,
+  };
+}
+
+function sceneWarmupMs(source, plan) {
+  if (!source.sceneId || plan.videoEncoder === 'copy') return 0;
+  return source.type === 'capture' ? 180 : 360;
+}
+
 function effectiveOutputFps(recentDrop, latestPoint) {
   const measuredFps = finiteNumber(recentDrop && recentDrop.measuredFps);
   const baseFps = measuredFps > 0
@@ -937,7 +1018,7 @@ class ProcessManager {
       timeout = setTimeout(() => {
         try { proc.kill('SIGTERM'); } catch {}
         finish(false);
-      }, isDecklink ? 5000 : 2000);
+      }, isDecklink ? 5000 : isRtmpPull(source) ? 8500 : 2000);
       if (timeout && typeof timeout.unref === 'function') timeout.unref();
       proc.once('exit', code => finish(code === 0));
       proc.once('error', () => finish(false));
@@ -948,7 +1029,7 @@ class ProcessManager {
     const startedAt = Date.now();
     const gracefulStop = options.gracefulStop === true;
     const proc = this.spawnProcess(this.mediaBinaries.ffmpeg, args, {
-      stdio: [gracefulStop ? 'pipe' : 'ignore', 'ignore', 'pipe'],
+      stdio: [gracefulStop || options.inputData ? 'pipe' : 'ignore', 'ignore', 'pipe'],
     });
     const state = {
       role,
@@ -967,6 +1048,10 @@ class ProcessManager {
       corruptPackets: 0,
       progressAccumulator: createFFmpegProgressAccumulator(),
     };
+    if (options.inputData) {
+      proc.stdin.on('error', () => { /* An encoder which rejects the frame also exits. */ });
+      proc.stdin.end(options.inputData);
+    }
     const logPrefix = path.basename(String(logName || ''), '.log');
     const sharedLogWriter = options.logWriter;
     if (sharedLogWriter) {
@@ -1134,7 +1219,14 @@ class ProcessManager {
       timeSec > previousTimeSec &&
       frame >= previousFrame
     ) ? (frame - previousFrame) / (timeSec - previousTimeSec) : (Number(currentMetrics.fps) || 0);
-    const measuredFps = clampFps(fallbackMeasuredFps);
+    const continuous = versionTwo && !copyMode && currentMetrics.relayTransport && targetFpsValue > 0;
+    const newRate = continuous && previousPoint && previousPoint.targetFps !== targetFpsValue;
+    const sameClock = previousPoint && !sessionBoundary && !counterReset && previousSessionId === processSessionId;
+    // A long-running remuxer reports an average since startup. Only use media after the rate change.
+    const measuredFps = continuous && sameClock && newRate ? 0
+      : continuous && sameClock && Number.isFinite(frame) && timeSec === previousTimeSec && frame === previousFrame
+        ? (timestamp - (previousPoint.lastFrameAt ?? previousPoint.time) < 2000 ? previousPoint.measuredFps : 0)
+        : clampFps(fallbackMeasuredFps);
     const versionTwoFrameDelta = versionTwo && Number.isFinite(frame) && Number.isFinite(previousFrame) && !counterReset
       ? Math.max(0, frame - previousFrame)
       : 0;
@@ -1151,7 +1243,9 @@ class ProcessManager {
       ...(hasFiniteMetric(currentMetrics, 'tcpSentBytes') ? { tcpSentBytes: Number(currentMetrics.tcpSentBytes) } : {}),
       ...(hasFiniteMetric(currentMetrics, 'tcpAckedBytes') ? { tcpAckedBytes: Number(currentMetrics.tcpAckedBytes) } : {}),
       ...(hasFiniteMetric(currentMetrics, 'tcpRetransBytes') ? { tcpRetransBytes: Number(currentMetrics.tcpRetransBytes) } : {}),
-      fps: versionTwo && timeSec > 0 && frame > 0 ? clampFps(frame / timeSec) : clampFps(Number(currentMetrics.fps) || 0),
+      fps: continuous ? measuredFps
+        : versionTwo && timeSec > 0 && frame > 0 ? clampFps(frame / timeSec) : clampFps(Number(currentMetrics.fps) || 0),
+      ...(continuous ? {lastFrameAt:sameClock && frame === previousFrame ? (previousPoint?.lastFrameAt ?? previousPoint?.time ?? timestamp) : timestamp} : {}),
       measuredFps,
       targetFps: Number(currentMetrics.targetFps) || 0,
       expectedBitrateKbps: Number(currentMetrics.expectedBitrateKbps) || 0,
@@ -1399,6 +1493,10 @@ class ProcessManager {
         Number(point.dropMetricVersion) === 2 &&
         String(point.processSessionId || '') === processSessionId
       ));
+      if (latestPoint.relayTransport && latestPoint.encodingMode !== 'copy') {
+        const change = points.findLastIndex(point => point.targetFps !== latestPoint.targetFps);
+        if (change >= 0) points = points.slice(change + 1);
+      }
     } else {
       const rawPoints = points.filter(point => point.rawDropCounterPresent && hasFiniteMetric(point, 'rawDroppedFrames'));
       if (rawPoints.length) points = rawPoints;
@@ -1508,7 +1606,8 @@ class ProcessManager {
     const processSessionId = `${outputId}:${this.now()}:${++this.outputProcessSequence}`;
     const channel = session.relayChannels && session.relayChannels.get(destination.id);
     if (!channel) throw new Error(`缺少平台 ${destination.id} 的本机中继通道`);
-    const args = buildRelayOutputArgs(channel, destination);
+    const bridge = this.relayBufferFor(session);
+    const args = buildRelayOutputArgs(channel, destination, { paced: Boolean(bridge?.paceScenes && !bridge.delayMs) });
     let latestWorkerMetrics = null;
     const output = this.spawnFFmpeg(
       'output',
@@ -1625,6 +1724,7 @@ class ProcessManager {
     source = session.source,
     settings = session.settings,
     assign = true,
+    inputData = null,
     onExit = null,
     onSourceFailure = null,
     onSourceRecovered = null,
@@ -1644,6 +1744,7 @@ class ProcessManager {
       onExit || (process => this.handleSourceProcessExit(session, process)),
       {
         logWriter: this.runLogWriterFor(session, `${session.pipelineId}-relay.log`),
+        inputData,
         onSourceFailure: onSourceFailure
           || ((process, message) => this.handleSourceFailureSignal(session, process, message)),
         onSourceRecovered: onSourceRecovered
@@ -1666,6 +1767,10 @@ class ProcessManager {
     lastSourceError = '',
     patch = {},
     switchTimeoutMs = 12_000,
+    refreshWarmupMs = 0,
+    encodingUpdate = null,
+    hold = null,
+    mediaCut = null,
   }) {
     const relayBuffer = this.relayBufferFor(session);
     if (!relayBuffer || typeof relayBuffer.beginInputSwitch !== 'function') {
@@ -1673,13 +1778,20 @@ class ProcessManager {
     }
 
     const previousProcess = session.pipelineProcess;
-    const transition = relayBuffer.beginInputSwitch({ timeoutMs: switchTimeoutMs });
+    // Fallback and recovery must keep the program clock even if the old device has stopped sending.
+    const warmupMs = refreshWarmupMs || (relayBuffer.paceScenes ? 100 : 0);
+    const transition = relayBuffer.beginInputSwitch({
+      timeoutMs: switchTimeoutMs,
+      warmupMs,
+    });
+    const signal = captureSignalGate(transition, source, settings);
     let candidate = null;
     let committed = false;
     try {
       candidate = this.startSharedRelaySource(session, [session.liveDelayChannel], {
         source,
         settings,
+        inputData: hold?.inputData,
         assign: false,
         onExit: process => {
           if (!committed) {
@@ -1690,15 +1802,21 @@ class ProcessManager {
         },
         onSourceFailure: (process, message) => {
           if (!committed && source.type === 'capture' && /no (?:input )?signal/i.test(message)) {
-            transition.setSignalLost(true);
+            signal.lost();
           } else if (committed) this.handleSourceFailureSignal(session, process, message);
         },
-        onSourceRecovered: process => {
-          if (!committed) transition.setSignalLost(false);
+        onSourceRecovered: (process, message) => {
+          if (!committed) signal.recovered(message);
           else this.handleSourceRecoverySignal(session, process);
         },
       });
-      await transition.ready;
+      try { await transition.ready; } finally { signal.cancel(); }
+      if (mediaCut && (!await mediaCut.ticket.onAir || mediaCut.playout.reservation !== mediaCut.ticket ||
+          relayBuffer.scenePlayout !== mediaCut.playout)) throw new Error('视频位置已变化，本次刷新已取消');
+      if (hold && (!await hold.ticket.onAir || hold.playout.reservation !== hold.ticket ||
+          relayBuffer.scenePlayout !== hold.playout || previousProcess.sourceFailureReported)) {
+        throw new Error('采集画面已变化，刷新已取消');
+      }
       if (this.sessions.get(session.pipelineId) !== session || session.intentionalStop) {
         throw new Error('分发任务已停止，输入切换已取消');
       }
@@ -1707,8 +1825,24 @@ class ProcessManager {
       // 形成「commit 等待旧流断开、旧流又等 commit 之后才 stop」的循环依赖。
       // 旧依赖只能靠 SWITCH_COMMIT_TIMEOUT_MS 兜底失败，进而导致黑屏候选 socket
       // 被提前 destroy（tee Broken pipe），ffmpeg 未及时退出时 nvenc 码率失控。
-      await transition.commit({ discardActive: true });
+      // A refresh must retain picture pacing, including when restoring defaults.
+      // If the old source has no playout clock, start the warmed stream immediately.
+      await transition.commit(warmupMs > 0
+        ? { useReadyPrefix: true, discardActive: Boolean(hold || mediaCut) || !refreshWarmupMs || !relayBuffer.scenePlayout || session.status === 'fallback' }
+        : { discardActive: true });
       committed = true;
+      if (hold) {
+        // Keep the program identity, applied settings and live destination workers untouched.
+        session.pipelineProcess = candidate;
+        previousProcess.stop();
+        return candidate;
+      }
+      if (encodingUpdate) {
+        session.settings = settings;
+        session.pipelineOriginalSettings = encodingUpdate.original;
+        session.resumeSec = source.resumeSec || 0;
+        session.program.switchedAt = new Date(Math.max(Date.now(),(Date.parse(session.program.switchedAt)||0)+1)).toISOString();
+      }
       this.setSessionSource(session, source);
       session.pipelineProcess = candidate;
       session.status = status;
@@ -1717,9 +1851,19 @@ class ProcessManager {
         session.startupSourceRetries = 0;
       }
       session.lastSourceError = lastSourceError;
-      this.store.patch('pipelines', session.pipelineId, { status, ...patch });
-      if (previousProcess && previousProcess !== candidate && typeof previousProcess.stop === 'function') {
-        previousProcess.stop();
+      if (encodingUpdate) {
+        for (const output of session.outputs.values()) output.encodingMode=session.encodingMode;
+      }
+      try {
+        this.store.patch('pipelines', session.pipelineId, { status, ...patch });
+        if (encodingUpdate) session.legacyAutoLevel=false;
+      } catch (error) {
+        if (encodingUpdate) throw new Error('新编码已播出，但任务配置写入失败，请检查存储后重试');
+        throw error;
+      } finally {
+        if (previousProcess && previousProcess !== candidate && typeof previousProcess.stop === 'function') {
+          previousProcess.stop();
+        }
       }
       return candidate;
     } catch (error) {
@@ -2048,7 +2192,7 @@ class ProcessManager {
         return;
       }
       session.fallbackRecoverySuccesses = (session.fallbackRecoverySuccesses || 0) + 1;
-      if (session.fallbackRecoverySuccesses < 2) {
+      if (!isRtmpPull(session.originalSource) && session.fallbackRecoverySuccesses < 2) {
         session.probing = false;
         return;
       }
@@ -2060,6 +2204,10 @@ class ProcessManager {
       }
     };
     try {
+      // The relay keeps fallback on air until the candidate produces a usable stream.
+      if (isRtmpPull(session.originalSource) && session.mode === 'shared-relay') {
+        return complete(true);
+      }
       const result = this.probeSource(session.originalSource);
       if (result && typeof result.then === 'function') return result.then(complete, () => complete(false));
       return complete(result);
@@ -2297,6 +2445,12 @@ class ProcessManager {
 
     const scene = source.sceneId && state.scenes.find(item => item.id === source.sceneId);
     const settings = mergeSettings(scene ? effectiveSceneSettings(pipeline.settings || {}, scene) : pipeline.settings);
+    // A legacy task may have saved 4.2/3 while the old builder forced two references.
+    // Preserve the reference count and report the level selection to the editor.
+    const legacyAutoLevel = settings.live.level==='4.2' && settings.live.referenceFrames>2 &&
+      settings.video.outputResolution==='1920x1080' && Number(settings.video.fps)>=59 &&
+      resolveEncodingPlan(source,settings).videoEncoder==='h264_nvenc';
+    if (legacyAutoLevel) settings.live.level='auto';
     require('./browserSource').activate(this.rootDir,settings);
     validateStaticWatermarkFiles(settings);
     const encodingPlan = resolveEncodingPlan(source, settings);
@@ -2328,6 +2482,7 @@ class ProcessManager {
       originalSource: source,
       pipelineOriginalSource: source,
       pipelineOriginalSettings: mergeSettings(settings),
+      legacyAutoLevel,
       settings,
       encodingPlan,
       encodingMode: encodingPlan.encodingMode,
@@ -2383,6 +2538,59 @@ class ProcessManager {
     session.runId = this.createPipelineRun(session, pipeline, destinations);
     this.store.patch('pipelines', pipelineId, { status: 'running', lastStartedAt: new Date().toISOString() });
     return this.describeSession(session);
+  }
+
+  async bindDestination(id, key, attach) {
+    const fail = message => { throw Object.assign(new Error(message), {statusCode:409}); };
+    const session = this.sessions.get(id);
+    const check = () => {
+      const state = this.store.getState();
+      const task = state.pipelines.find(t => t.id === id);
+      const dest = state.destinations.find(d => d.id === key);
+      if (!task || !dest || this.sessions.get(id) !== session || session?.intentionalStop || session?.transitioning)
+        fail('任务状态已变化，请刷新');
+      const ids = task.destinationIds || [];
+      if (attach && (!session || !['running','fallback'].includes(session.status) || dest.enabled === false))
+        fail('请启用目标并选择在播任务');
+      if (attach ? state.pipelines.some(t => t.destinationIds?.includes(key)) : !ids.includes(key))
+        fail('关联已变化，请刷新');
+      if (!attach && session && !state.destinations.some(d => ids.includes(d.id) && d.id !== key && d.enabled !== false))
+        fail('请先添加其他目标，或停播后取消最后一路关联');
+      return {dest,ids};
+    };
+    check();
+    const buffer = session && this.relayBufferFor(session);
+    if (session?.mode === 'shared-relay' && !session.liveDelayReady) fail('任务正在启动，请稍后重试');
+    const port = attach && buffer ? await buffer.addLivePort() : null;
+    try {
+      const {dest,ids} = check();
+      const destinationIds = attach ? [...ids,key] : ids.filter(k => k !== key);
+      if (attach && port) {
+        session.relayChannels.set(key,{destinationId:key,transport:'tcp',port,inputUrl:'tcp://127.0.0.1:'+port,outputUrl:''});
+        this.startRelayOutput(session,dest);
+      } else if (attach) this.startDirectOutput(session,dest,session.settings,session.targetFps);
+      this.store.patch('pipelines',id,{destinationIds});
+      if (session) session.configuredDestinationIds = destinationIds;
+      if (!attach && session) {
+        this.clearOutputRestart(session,key);
+        const output = session.outputs.get(key);
+        session.outputs.delete(key);
+        const channel = session.relayChannels?.get(key);
+        if (channel) buffer?.removeLivePort(channel.port);
+        session.relayChannels?.delete(key);
+        output?.stop();
+      }
+      return {ok:true};
+    } catch (error) {
+      if (port) buffer.removeLivePort(port);
+      if (attach && session && !this.store.list('pipelines').some(t => t.id === id && t.destinationIds?.includes(key))) {
+        const output = session.outputs.get(key);
+        session.outputs.delete(key);
+        session.relayChannels?.delete(key);
+        output?.stop();
+      }
+      throw error;
+    }
   }
 
   reconcileDestination(destinationId) {
@@ -2510,9 +2718,235 @@ class ProcessManager {
     return null;
   }
 
+  async appendLiveMedia(pipelineId, sceneId, switchedAt, mediaIds) {
+    const session = this.sessions.get(pipelineId);
+    const fail = (message, statusCode=409) => { throw Object.assign(new Error(message), {statusCode}); };
+    if (!session || session.mode !== 'shared-relay' || session.intentionalStop || session.probing ||
+        session.transitioning || !['running','fallback'].includes(session.status) ||
+        !sceneId || session.program?.sceneId !== sceneId || session.originalSource?.sceneId !== sceneId ||
+        !switchedAt || session.program.switchedAt !== switchedAt) {
+      fail('播出场景已变化或正在切换，请刷新后重新添加');
+    }
+    const state = this.store.getState();
+    const scene = state.scenes.find(item => item.id === sceneId);
+    if (scene?.sourceType !== 'playlist' || !Array.isArray(scene.playlist)) fail('当前场景不是视频列表');
+    if (!Array.isArray(mediaIds) || !mediaIds.length || mediaIds.some(id => typeof id !== 'string' || !id)) {
+      fail('请至少选择一个有效的视频素材',400);
+    }
+    const playlist = [...scene.playlist, ...mediaIds];
+    const proposed = {...state, scenes:state.scenes.map(item => item.id===sceneId ? {...item,playlist} : item)};
+    this.assertProgramAvailable({type:'playlist',sceneId,mediaIds:playlist},pipelineId);
+    const source = resolveSceneSource(sceneId, proposed, this.rootDir);
+    session.transitioning = true;
+    session.pendingProgramSource = source;
+    this.clearFallbackRecovery(session);
+    try {
+      // Start the new manifest at entry one, retaining the active audio and existing outputs.
+      const plan = resolveEncodingPlan(source,session.settings);
+      this.ensureEncodingPlanAvailable(plan);
+      await this.transitionSharedRelaySource(session,{
+        source,settings:session.settings,status:'running',refreshWarmupMs:sceneWarmupMs(source,plan),
+      });
+      session.resumeSec = 0;
+      session.originalSource = source;
+      session.pipelineOriginalSource = {...source};
+      session.sourceFingerprint = sourceFingerprint(source);
+      session.program.mediaIds = playlist.slice();
+      session.program.switchedAt = new Date().toISOString();
+      this.store.patch('scenes',sceneId,{playlist,updatedAt:session.program.switchedAt});
+      return {playlist,program:this.programState(pipelineId)};
+    } finally {
+      if (session.source !== source && source.manifestPath) {
+        try { fs.unlinkSync(source.manifestPath); } catch {}
+      }
+      session.pendingProgramSource = null;
+      session.transitioning = false;
+      if (session.status === 'fallback' && !session.intentionalStop) this.scheduleFallbackRecovery(session);
+    }
+  }
+
+  stageLiveAudio(pipelineId, sceneId, switchedAt, audio) {
+    const session = this.sessions.get(pipelineId);
+    if (!session || session.intentionalStop || session.transitioning || session.probing ||
+        session.mode !== 'shared-relay' || !['running','fallback'].includes(session.status) ||
+        !sceneId || sceneId !== session.program?.sceneId || !switchedAt ||
+        switchedAt !== session.program.switchedAt) {
+      throw Object.assign(new Error('播出场景已变化，请刷新后重新打开高级修改'), {statusCode:409});
+    }
+    // Only a successful take replaces program. Failed takes keep the pending edit.
+    session.program.pendingAudio = { ...audio };
+    return this.programState(pipelineId);
+  }
+
+  async applyLiveEncoding(pipelineId, sceneId, switchedAt, changes) {
+    const session=this.sessions.get(pipelineId);
+    if (!session || !switchedAt || session.program?.switchedAt!==switchedAt ||
+        session.program.sceneId!==sceneId || session.transitioning || session.probing ||
+        session.intentionalStop || session.mode!=='shared-relay' || session.status!=='running') {
+      throw Object.assign(new Error('任务状态已变化，请重新打开分发任务'),{statusCode:409});
+    }
+    const task=this.store.list('pipelines').find(item=>item.id===pipelineId);
+    if (!task) throw Object.assign(new Error('任务不存在'),{statusCode:404});
+    const apply=encodingChanges(changes);
+    const settings=apply(session.settings);
+    const original=apply(session.pipelineOriginalSettings || session.settings);
+    const saved=apply(task.settings || {});
+    if (session.legacyAutoLevel && !Object.hasOwn(changes,'level')) saved.live.level=settings.live.level;
+    const plan=resolveEncodingPlan(session.originalSource,settings);
+    if (plan.videoEncoder==='copy' || session.encodingPlan?.videoEncoder==='copy' ||
+        (changes.audioBitrateKbps!==undefined && plan.audioEncoder!=='aac') ||
+        plan.audioEncoder!==session.encodingPlan?.audioEncoder) {
+      throw Object.assign(new Error('原样复制或音频格式切换需要停止任务后调整'),{statusCode:409});
+    }
+    if (changes.preset && !({
+      h264_nvenc:/^p[1-7]$/,h264_amf:/^(balanced|speed|quality)$/,
+      h264_qsv:/^(veryfast|faster|fast|medium|slow|slower|veryslow)$/,
+      libx264:/^(ultrafast|superfast|veryfast|faster|fast|medium|slow|slower|veryslow)$/,
+    }[plan.videoEncoder]?.test(changes.preset))) throw Object.assign(new Error('Preset 与编码器不兼容'),{statusCode:400});
+    this.ensureEncodingPlanAvailable(plan);
+    if (changes.outputResolution || changes.fps) {
+      await this.prepareSceneSlides(settings, session.mode, session.originalSource, { background:true });
+      if (this.sessions.get(pipelineId) !== session || session.status !== 'running' ||
+          session.program?.switchedAt !== switchedAt || session.transitioning || session.intentionalStop) {
+        throw Object.assign(new Error('准备幻灯片时节目已变化，请重新打开分发任务'), {statusCode:409});
+      }
+      original.slideshow=settings.slideshow;
+    }
+    // Build once before touching any exclusive device or the running relay.
+    buildSharedRelayArgs(session.originalSource,[session.liveDelayChannel],settings);
+    const program=await this.refreshLiveScene(pipelineId,sceneId,switchedAt,{settings,original,saved});
+    return {program,encodingMode:session.encodingMode,delaySeconds:settings.live.delayEnabled?settings.live.delaySeconds:0};
+  }
+
+  planMediaRefresh(session, source) {
+    const playout = this.relayBufferFor(session)?.scenePlayout;
+    if (session.status !== 'running' || source.still || !source.mediaIds?.length ||
+        !['playlist','file'].includes(source.type)) return null;
+    if (!playout?.reserveMediaCut || !Number.isFinite(playout.presentedMs)) {
+      throw new Error('正在等待视频首帧，请稍后刷新');
+    }
+    const assets = this.store.list('mediaAssets');
+    const clips = source.mediaIds.map(id => assets.find(x => x.id === id));
+    const durations = clips.map(a => Number(a?.durationSec || a?.duration || a?.durationSeconds));
+    if (durations.some(t => !(t > 0) || !Number.isFinite(t))) throw new Error('无法确定视频时长，已保留原播放进度');
+    const total = durations.reduce((a,b) => a+b,0);
+    // A negative audio offset previously inserted cloned video at the start.
+    const padMs = Math.max(0, -(session.settings.audio.offsetMs || 0));
+    const fps = Number(session.settings.video.fps) || 30;
+    const cutMs = Math.ceil((Math.max(playout.presentedMs, padMs) + 950) * fps / 1000) * 1000 / fps;
+    const absolute = (session.resumeSec || 0) + (cutMs - padMs) / 1000;
+    if (source.loop === false && absolute > total - 0.65) throw new Error('视频即将结束，已保留原播放进度');
+    source.resumeSec = Number((source.loop === false ? absolute : absolute % total).toFixed(6));
+    if (source.type === 'playlist' && clips.length > 1 && !source.seekable) {
+      throw new Error('视频列表缺少定位信息，已保留原播放进度');
+    }
+    if (clips.length === 1) {
+      source.type = 'file';
+      source.path = clips[0].path;
+    }
+    return {playout, ticket:playout.reserveMediaCut(cutMs)};
+  }
+
+  async holdCaptureForRefresh(session) {
+    const bridge = this.relayBufferFor(session);
+    const playout = bridge?.scenePlayout;
+    const old = session.pipelineProcess;
+    if (!playout?.reserveCaptureFrame || !old || old.sourceFailureReported) {
+      throw new Error('采集信号尚未稳定，请稍后重试');
+    }
+    const waitMs = Math.min(12000, Math.max(3000, (Number(session.settings.live.keyframeSec) || 2) * 1000 + 1500));
+    const ticket = playout.reserveCaptureFrame(waitMs);
+    try {
+      const inputData = await ticket.picture;
+      if (session.intentionalStop || this.sessions.get(session.pipelineId) !== session ||
+          bridge.scenePlayout !== playout || old.sourceFailureReported) throw new Error('采集信号已变化，刷新已取消');
+      // The selected picture is the final composition. Do not reapply transforms or layers.
+      const settings = mergeSettings({
+        live:{...session.settings.live, videoEncoder:session.encodingPlan.videoEncoder, lookahead:false},
+        video:{...session.settings.video, sourceLayout:null},
+        audio:{...session.settings.audio, gainDb:0, offsetMs:0, mute:true},
+      });
+      const source = {...createFallbackSource(settings), sceneId:session.program.sceneId, captureHold:true};
+      await this.transitionSharedRelaySource(session, {
+        source, settings, status:'running', switchTimeoutMs:1800, refreshWarmupMs:70,
+        hold:{ticket, inputData, playout},
+      });
+    } finally {
+      ticket.release();
+    }
+    await old.exitPromise;
+  }
+
+  async refreshLiveScene(pipelineId, sceneId, switchedAt, encodingUpdate=null) {
+    const session = this.sessions.get(pipelineId);
+    const fail = message => { throw Object.assign(new Error(message), {statusCode:409}); };
+    if (!session || session.mode !== 'shared-relay' || session.transitioning || session.probing ||
+        session.intentionalStop || !['running','fallback'].includes(session.status) ||
+        !sceneId || session.program?.sceneId !== sceneId ||
+        (switchedAt !== undefined && switchedAt !== session.program.switchedAt)) fail('节目已变化或正在切换，请刷新后重试');
+    const scene = this.store.list('scenes').find(x => x.id === sceneId);
+    if (!scene || session.originalSource?.sceneId !== sceneId) fail('当前节目与场景不匹配');
+    const settings = encodingUpdate?.settings || {...session.settings, audio: {...session.settings.audio, ...session.program.pendingAudio}};
+    const source = {...session.originalSource};
+    const plan = resolveEncodingPlan(source, settings);
+    this.ensureEncodingPlanAvailable(plan);
+    const captureRefresh = session.status === 'running' && source.type === 'capture';
+    session.transitioning = true;
+    this.clearFallbackRecovery(session);
+    let holding = null, mediaCut = null;
+    try {
+      mediaCut = this.planMediaRefresh(session, source);
+      if (captureRefresh) {
+        await this.holdCaptureForRefresh(session);
+        holding = session.pipelineProcess;
+      }
+      if (this.sessions.get(pipelineId) !== session || session.intentionalStop) fail('任务已停止');
+      await this.transitionSharedRelaySource(session, {
+        source, settings, status: 'running', refreshWarmupMs: sceneWarmupMs(source, plan),
+        ...(holding ? {switchTimeoutMs:5000} : {}),
+        ...(mediaCut ? {mediaCut,switchTimeoutMs:2400} : {}),
+        encodingUpdate,patch:encodingUpdate?{settings:encodingUpdate.saved}:{},
+      });
+      if (encodingUpdate) return this.programState(pipelineId);
+      session.settings = settings;
+      session.encodingPlan = plan;
+      delete session.program.pendingAudio;
+      session.resumeSec = source.resumeSec || 0;
+      session.program.switchedAt = new Date().toISOString();
+      return this.programState(pipelineId);
+    } catch (error) {
+      if (holding && session.pipelineProcess === holding && !session.intentionalStop && this.sessions.get(pipelineId) === session) {
+        // Reopen with the proven settings first. A real loss must not leave a still on air indefinitely.
+        try {
+          await this.transitionSharedRelaySource(session, {
+            source, settings:session.settings, status:'running', refreshWarmupMs:180, switchTimeoutMs:3500,
+          });
+        } catch {
+          if (session.pipelineProcess === holding && !session.intentionalStop && this.sessions.get(pipelineId) === session) {
+            session.transitioning = false;
+            await this.enterFallback(session);
+          }
+        }
+      }
+      throw error;
+    } finally {
+      mediaCut?.ticket.release();
+      session.transitioning = false;
+      if (session.status === 'fallback' && !session.intentionalStop) this.scheduleFallbackRecovery(session);
+      if (captureRefresh && !holding && !session.intentionalStop && this.sessions.get(pipelineId) === session) {
+        const current = session.pipelineProcess;
+        if (current?.sourceFailureReported || current?.status === 'exited') this.scheduleSourceFailureFallback(session,current);
+      }
+    }
+  }
+
   programState(pipelineId) {
     const session = this.sessions.get(pipelineId);
-    return session && session.program ? JSON.parse(JSON.stringify(session.program)) : null;
+    return session && session.program ? JSON.parse(JSON.stringify({...session.program,
+      ...(session.legacyAutoLevel ? {legacyAutoLevel:true} : {}),appliedAudio:{
+      offsetMs:session.settings?.audio?.offsetMs ?? 0, gainDb:session.settings?.audio?.gainDb ?? 0,
+      mute:session.settings?.audio?.mute === true
+    }})) : null;
   }
 
   programStates() {
@@ -2556,11 +2990,11 @@ class ProcessManager {
 
   isMediaInProgram(mediaId) {
     return Array.from(this.sessions.values()).some(session => (
-      session.program && Array.isArray(session.program.mediaIds) && session.program.mediaIds.includes(mediaId)
+      session.program?.mediaIds?.includes(mediaId) || session.pendingProgramSource?.mediaIds?.includes(mediaId)
     ));
   }
 
-  prepareSceneSlides(settings, mode, source) {
+  prepareSceneSlides(settings, mode, source, { background = false } = {}) {
     if (settings.slideshow.images.length) {
       let resolution = settings.video.outputResolution;
       // Render the transparent layer once at its on-air size. Decoding full-size
@@ -2571,13 +3005,16 @@ class ProcessManager {
         if (width >= 16 && height >= 16) resolution = `${width}x${height}`;
       }
       const prepared = this.prepareSlideshow({
+        ...(background ? {runner:backgroundRunner} : {}),
         rootDir: this.rootDir,
         slideshow: settings.slideshow,
         resolution,
         fps: settings.video.fps,
         binaries: this.mediaBinaries,
       });
-      if (prepared.preparedPath) settings.slideshow.preparedPath = prepared.preparedPath;
+      const apply = result => { if (result.preparedPath) settings.slideshow.preparedPath = result.preparedPath; };
+      if (prepared?.then) return prepared.then(apply);
+      apply(prepared);
     }
   }
 
@@ -2587,6 +3024,7 @@ class ProcessManager {
       throw Object.assign(new Error('该采集接口已在当前节目播出'), { statusCode: 409 });
     }
     const nextSettings = mergeSettings(settings);
+    if (session.legacyAutoLevel) nextSettings.live.level=session.settings.live.level;
     this.prepareSceneSlides(nextSettings, session.mode, source);
     require('./browserSource').activate(this.rootDir,nextSettings);
     validateStaticWatermarkFiles(nextSettings);
@@ -2602,8 +3040,9 @@ class ProcessManager {
     const previousSource = session.source;
     const transition = relayBuffer.beginInputSwitch({
       timeoutMs: 12_000,
-      warmupMs: source.sceneId && nextPlan.videoEncoder !== 'copy' ? (source.type === 'capture' ? 180 : 360) : 0,
+      warmupMs: sceneWarmupMs(source, nextPlan),
     });
+    const signal = captureSignalGate(transition, source, nextSettings);
     let candidate = null;
     let committed = false;
     session.transitioning = true;
@@ -2623,20 +3062,21 @@ class ProcessManager {
         },
         onSourceFailure: (process, message) => {
           if (committed) this.handleSourceFailureSignal(session, process, message);
-          else if (source.type === 'capture' && /no (?:input )?signal/i.test(message)) transition.setSignalLost(true);
+          else if (source.type === 'capture' && /no (?:input )?signal/i.test(message)) signal.lost();
           else transition.abort(new Error(String(message || '候选节目输入不可用')));
         },
-        onSourceRecovered: process => {
-          if (!committed) transition.setSignalLost(false);
+        onSourceRecovered: (process, message) => {
+          if (!committed) signal.recovered(message);
           else this.handleSourceRecoverySignal(session, process);
         },
       });
-      await transition.ready;
+      try { await transition.ready; } finally { signal.cancel(); }
       if (this.sessions.get(session.pipelineId) !== session || session.intentionalStop) {
         throw new Error('分发任务已停止，节目切换已取消');
       }
       await transition.commit({ useReadyPrefix: true });
       committed = true;
+      session.resumeSec = 0;
       session.settings = nextSettings;
       this.setSessionSource(session, source);
       session.sourceFingerprint = sourceFingerprint(source);

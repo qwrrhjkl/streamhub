@@ -1,7 +1,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { execFile, spawnSync } = require('node:child_process');
 const { ensureDir } = require('./store');
 const { resolveMediaBinaries } = require('./mediaBinaries');
 
@@ -129,6 +129,13 @@ function defaultRunner(command, args) {
   return spawnSync(command, args, { encoding: 'utf8', timeout: 120_000, windowsHide: true });
 }
 
+function backgroundRunner(command, args) {
+  return new Promise(resolve => {
+    execFile(command, args, { encoding:'utf8', windowsHide:true, timeout:120_000, maxBuffer:4*1024*1024 },
+      (error, stdout, stderr) => resolve({ status:error ? 1 : 0, error, stderr }));
+  });
+}
+
 function prepareSlideshowCache({
   rootDir,
   slideshow,
@@ -155,14 +162,17 @@ function prepareSlideshowCache({
 
   const temporaryPath = path.join(cacheDir, `${key}.${process.pid}.${crypto.randomUUID().slice(0, 8)}.tmp.mov`);
   const args = buildSlideshowRenderArgs(normalized, resolution, temporaryPath, renderFps);
-  const result = runner(binaries.ffmpeg, args);
-  if (!result || result.status !== 0 || !fs.existsSync(temporaryPath) || fs.statSync(temporaryPath).size === 0) {
-    try { fs.rmSync(temporaryPath, { force: true }); } catch {}
-    const details = String(result && (result.stderr || result.error && result.error.message) || '').trim().slice(-1200);
-    throw new Error(`生成幻灯片缓存失败${details ? `：${details}` : ''}`);
+  function finish(result) {
+    if (!result || result.status !== 0 || !fs.existsSync(temporaryPath) || fs.statSync(temporaryPath).size === 0) {
+      try { fs.rmSync(temporaryPath, { force: true }); } catch {}
+      const details = String(result && (result.stderr || result.error && result.error.message) || '').trim().slice(-1200);
+      throw new Error(`生成幻灯片缓存失败${details ? `：${details}` : ''}`);
+    }
+    fs.renameSync(temporaryPath, outputPath);
+    return { preparedPath: outputPath, cached: false, key };
   }
-  fs.renameSync(temporaryPath, outputPath);
-  return { preparedPath: outputPath, cached: false, key };
+  const result = runner(binaries.ffmpeg, args);
+  return result?.then ? result.then(finish) : finish(result);
 }
 
 module.exports = {
@@ -172,4 +182,5 @@ module.exports = {
   slideshowCacheKey,
   buildSlideshowRenderArgs,
   prepareSlideshowCache,
+  backgroundRunner,
 };

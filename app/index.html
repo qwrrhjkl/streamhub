@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StreamHub 中文直播控制台</title>
   <link rel="icon" type="image/png" href="/assets/streamhub-logo.png">
-  <link rel="stylesheet" href="/styles.css?v=20261215-scene-report">
+  <link rel="stylesheet" href="/styles.css?v=20261218-scene-opacity">
 </head>
 <body>
   <main class="auth-loading-view" id="authLoadingView" role="status" aria-live="polite">
@@ -35,7 +35,7 @@
       <input id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required>
       <p class="login-error" id="loginError" role="alert" hidden></p>
       <button class="login-submit" id="loginSubmit" type="submit">登录</button>
-      <p class="login-security"><span aria-hidden="true"></span>受保护的内部管理入口</p>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:16px"><small id="licenseState">正在检查授权</small><button type="button" id="licenseOptions" style="background:none;border:0;color:#21828b">高级选项</button></div>
     </form>
     <div class="channel-bars" aria-hidden="true">
       <i style="--h:5px"></i><i style="--h:9px"></i><i style="--h:4px"></i><i style="--h:13px"></i>
@@ -511,6 +511,7 @@
 <div class="watermark-controls"><label>播放间隔（毫秒）<input id="slideDelay" type="number" min="500" max="60000"></label>
 <label>选择图片<input type="file" multiple id="slideFiles" accept="image/png,image/jpeg,image/webp"></label>
 <button type="button" id="addSlides">添加图片</button><button type="button" id="placeSlides">预览与调节</button></div>
+<div id="slideOpacity"></div>
 <div class="overlay-list" id="slideRows"></div></details>
 <details><summary style="cursor:pointer;padding:10px">文字</summary>
 <div class="compact-grid" id="letterOptions">
@@ -694,6 +695,7 @@
           <button id="settingsTabStorage" type="button" role="tab" aria-selected="false" aria-controls="settingsPanelStorage" data-settings-tab="storage" hidden>存储与录制</button>
           <button id="settingsTabLogs" type="button" role="tab" aria-selected="false" aria-controls="settingsPanelLogs" data-settings-tab="logs" hidden>日志与维护</button>
           <button id="settingsTabAlerts" type="button" role="tab" aria-selected="false" aria-controls="settingsPanelAlerts" data-settings-tab="alerts" hidden>告警</button>
+          <button type="button" id="settingsTabLicense" role="tab" aria-selected="false" aria-controls="settingsPanelLicense" data-settings-tab="license" style="white-space:nowrap">License 授权</button>
           <button id="settingsTabUpdates" type="button" role="tab" aria-selected="false" aria-controls="settingsPanelUpdates" data-settings-tab="updates" hidden>版本与更新</button>
         </nav>
         <div class="security-workspace">
@@ -750,7 +752,7 @@
             </section>
           </section>
 
-          <section class="settings-panel" id="settingsPanelSystem" role="tabpanel" aria-labelledby="settingsTabSystem" hidden>
+          <section class="settings-panel" id="settingsPanelLicense" role="tabpanel" aria-labelledby="settingsTabLicense" hidden></section><section class="settings-panel" id="settingsPanelSystem" role="tabpanel" aria-labelledby="settingsTabSystem" hidden>
             <section class="security-section"><header><h2>系统信息</h2><p>运行环境与 StreamHub 服务版本。</p></header>
               <dl class="settings-facts" id="systemInfoFacts"><div><dt>正在读取</dt><dd>—</dd></div></dl>
               <div class="settings-status-line" id="systemInfoStatus" role="status"></div>
@@ -802,13 +804,17 @@
           </section>
 
           <section class="settings-panel" id="settingsPanelUpdates" role="tabpanel" aria-labelledby="settingsTabUpdates" hidden>
-            <section class="security-section"><header><h2>版本与更新</h2><p>检查 GitHub main 分支。更新会先备份并验证，然后重启 StreamHub 服务。</p></header>
-              <dl class="settings-facts" id="updateInfoFacts"><div><dt>当前版本</dt><dd>—</dd></div><div><dt>仓库访问</dt><dd>公开仓库，无需凭据</dd></div></dl>
+            <section class="security-section">
+              <header><h2>离线升级</h2><p>选择签名应用补丁，核对版本和更新说明后再安装。升级会重启控制台服务。</p></header>
+              <dl class="settings-facts" id="updateInfoFacts"></dl>
               <div class="update-actions">
-                <button id="checkUpdateBtn" type="button">检查更新</button>
-                <button class="primary" id="applyUpdateBtn" type="button" disabled hidden>更新到云端版本</button>
+                <input type="file" id="patchFile" accept=".hup" hidden>
+                <button id="selectPatchBtn" type="button">选择补丁包</button>
+                <button class="primary" id="applyUpdateBtn" type="button" disabled>开始升级</button>
+                <button id="rollbackPatchBtn" type="button" disabled>回退上一版本</button>
               </div>
-              <p class="field-status" id="updateStatus" role="status" aria-live="polite"></p>
+              <p class="field-status" id="updateStatus" role="status" aria-live="polite">支持 .hup 文件，最大 32 MB</p>
+              <details id="patchHistory" hidden><summary>升级记录</summary><dl class="settings-facts" id="patchHistoryFacts"></dl></details>
             </section>
           </section>
         </div>
@@ -1066,7 +1072,7 @@
       <div class="system-shutdown-mark update-confirm-mark" aria-hidden="true"><i data-lucide="download"></i></div>
       <div>
         <h2 id="applyUpdateTitle">确认更新 StreamHub？</h2>
-        <p id="applyUpdateDescription">更新会从 GitHub main 拉取代码、备份当前版本并重启控制台服务。服务重启期间网页会短暂断开。</p>
+        <p id="applyUpdateDescription">请先停止推流、接流和录制。系统将备份程序和配置，重启服务时自动关闭预览。</p>
         <p class="update-confirm-commit" id="applyUpdateCommit"></p>
       </div>
       <p class="system-shutdown-status" id="applyUpdateStatus" role="status" aria-live="polite" hidden></p>
@@ -1095,6 +1101,170 @@
   </div>
   <script src="/assets/lucide.min.js?v=20260815-ui-system"></script>
   <script src="/livePreview.js?v=20261214-monitor-v17"></script>
-  <script src="/app.js?v=20261215-scene-report"></script>
-</body>
-</html>
+  <script src="/app.js?v=20261218-hup1"></script>
+<style>
+#deviceLicense{--accent:#147d78;--edge:#dce6eb;--soft:#f4f8fa;background:#fff;color:#16283d;width:min(510px,94vw);max-height:90dvh;box-sizing:border-box;overflow:auto;border:0;border-radius:24px;padding:clamp(18px,4vw,30px);box-shadow:0 22px 80px #071c3240;font-size:14px}
+#licModal{padding:0;border:0;border-radius:24px;background:transparent;max-width:96vw}
+#settingsPanelLicense #deviceLicense{width:100%;max-height:none;padding:0;box-shadow:none;background:transparent;border-radius:0;overflow:visible;color:inherit}
+#settingsPanelLicense #licenseCancel{display:none}
+#deviceLicense #machineCode{word-break:break-all;overflow-wrap:anywhere;min-height:74px}
+#licModal::backdrop{background:#0b203650;backdrop-filter:blur(5px)}
+#deviceLicense .licRow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#deviceLicense h2{font-size:21px;margin:0;letter-spacing:.02em}
+#deviceLicense button{min-height:36px;padding:7px 14px;border:1px solid var(--edge);border-radius:12px;font-size:13px;background:var(--soft);color:inherit;cursor:pointer}
+#deviceLicense button:hover{border-color:var(--accent)}
+#deviceLicense #licClear{color:#ae3139;border-color:#e6bec1;background:transparent}
+#deviceLicense #licClear:hover{background:#fff0ef;border-color:#cc6165}
+[data-theme="night"] #deviceLicense #licClear{color:#ffaaaa;border-color:#97575c}
+[data-theme="night"] #deviceLicense #licClear:hover{background:#512c36}
+#deviceLicense button:disabled{opacity:.6;cursor:wait}
+#deviceLicense #licenseApply{background:#147d78;color:white;border:0;padding:10px 20px}
+#deviceLicense .licStatus{border-radius:16px;background:var(--soft);padding:17px;margin:19px 0;line-height:1.7}
+#deviceLicense .licTerm{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-top:4px;font-size:14px}
+#deviceLicense #deviceState{font-weight:650;font-size:17px;font-variant-numeric:tabular-nums}
+#deviceLicense small{color:var(--accent);font-size:13px}
+#deviceLicense textarea{display:block;width:100%;box-sizing:border-box;padding:12px 14px;resize:none;border:1px solid var(--edge);border-radius:13px;font:13px/1.55 Consolas,monospace;overflow-wrap:anywhere;background:var(--soft);color:inherit;margin:8px 0 16px}
+#deviceLicense textarea:focus{outline:3px solid #209b9820;border-color:var(--accent)}
+#deviceLicense #deviceMessage{margin:12px 0;font-size:13px;line-height:1.6}
+#deviceLicense [hidden]{display:none!important}
+[data-theme="night"] #deviceLicense{background:#152333;color:#e9f2fa;--soft:#0c1928;--edge:#35485d;--accent:#6bdbca}
+</style>
+<dialog id="licModal" aria-labelledby="licTitle"><div id="deviceLicense">
+<div class="licRow"><h2 id="licTitle">设备授权</h2><button id="licenseCancel" aria-label="关闭">✕</button></div>
+<div class="licStatus">
+  <div class="licRow"><small id="licDays"></small><div class="licRow"><button type="button" id="licRefresh">刷新状态</button><button type="button" id="licClear" hidden>清除授权</button></div></div>
+  <div class="licTerm" aria-live="polite"><span>当前授权期限</span><strong id="deviceState">正在读取…</strong></div>
+</div>
+<div class="licRow"><label for="machineCode">服务器机器码</label><button id="machineCopy">复制机器码</button></div>
+<textarea id="machineCode" readonly rows="2"></textarea>
+<div id="licEditor" hidden>
+<div class="licRow"><label for="deviceToken">离线激活串</label><button id="licImport">导入 .lic 文件</button></div>
+<input type="file" id="licenseFile" accept=".lic" hidden>
+<textarea rows="4" id="deviceToken" placeholder="粘贴激活串，或导入授权文件" spellcheck="false"></textarea>
+</div>
+<div id="deviceMessage" role="status"></div>
+<div class="licRow" style="justify-content:flex-end"><button id="licenseApply" hidden>更换授权</button></div>
+</div></dialog>
+<script>
+(()=>{
+const el=id=>document.getElementById(id),dlg=el('licModal'),apply=el('licenseApply'),msg=el('deviceMessage');
+const clear=el('licClear');
+let data,settings=false,revision=0,clearing=false,selection=0;
+const dated=exp=>Number.isSafeInteger(exp)&&exp>0&&exp<=8640000000000;
+function date(exp){
+ if(exp===0)return '永久有效';
+ if(!dated(exp))return '期限未知';
+ return new Date(exp*1000-1).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'})+'（北京时间）';
+}
+async function check(){
+ const rev=++revision;
+ clear.hidden=true;
+ apply.hidden=true;
+ const r=await fetch('/api/license',{cache:'no-store'});
+ if(!r.ok)throw Error('无法读取授权状态');
+ const x=await r.json();
+ if(rev!==revision)return;
+ data=x;
+ clear.hidden=!(settings && x.active && x.revision && authState.role==='admin');
+ const summary=x.active?(dated(x.exp)?'有效至 '+date(x.exp).split(' ')[0]:date(x.exp)):x.message;
+ el('licenseState').textContent=summary;
+ el('machineCode').value=x.device;
+ el('deviceState').textContent=x.active?(dated(x.exp)?'有效至 ':'')+date(x.exp):x.message;
+ const remaining=dated(x.exp)?x.exp-Date.now()/1000:0;
+ const days=remaining>0?(remaining<86400?' · 剩余不足 1 天':' · 剩余 '+Math.ceil(remaining/86400)+' 天'):'';
+ el('licDays').textContent=x.active?'授权有效'+days:'待激活';
+ const edit=!x.active||settings;
+ el('licEditor').hidden=!edit;
+ apply.hidden=!edit;
+ apply.textContent=x.active?'验证并更换':'验证并激活';
+}
+function refresh(){msg.textContent='';check().catch(e=>msg.textContent=e.message)}
+function open(fromSettings){
+ settings=fromSettings;
+ selection++;
+ el('deviceToken').value=el('licenseFile').value='';
+ el('licEditor').hidden=true;
+ const container=fromSettings?el('settingsPanelLicense'):dlg;
+ container.append(el('deviceLicense'));
+ if(!fromSettings)dlg.showModal();
+ refresh();
+}
+const panel=el('settingsPanelLicense');
+new MutationObserver(()=>{if(!panel.hidden && !dlg.open && !panel.contains(el("deviceLicense")))open(true)}).observe(panel,{attributes:true,attributeFilter:['hidden']});
+el('settingsTabLicense').onclick=()=>open(true);
+el('licenseOptions').onclick=()=>open(false);
+el('licRefresh').onclick=refresh;
+el('licenseCancel').onclick=()=>dlg.close();
+dlg.onclose=()=>{el('deviceToken').value=el('licenseFile').value=''};
+el('machineCopy').onclick=()=>{el('machineCode').select();msg.textContent=document.execCommand('copy')?'机器码已复制':'请按 Ctrl+C 复制'};
+el('licImport').onclick=()=>el('licenseFile').click();
+el('licenseFile').onchange=async e=>{
+ const f=e.target.files[0],id=++selection;
+ if(f){const value=await f.text();if(id===selection&&!clearing)el('deviceToken').value=value}
+};
+clear.onclick=async()=>{
+ if(clearing||apply.disabled||clear.hidden||!settings||panel.hidden||authState.role!=='admin')return;
+ const prior=data;
+ clearing=true;
+ const controls=[clear,el('licRefresh'),apply,el('licImport'),el('deviceToken')];
+ controls.forEach(x=>x.disabled=true);
+ try{
+  const confirmed=await uiConfirm('所有直播间接流、推流、录制和预览将停止，网页数据源将关闭，所有账号将退出。账号、配置和素材会保留。重新激活后才能登录。','确认清除设备授权？',true,'停止服务并清除授权');
+  if(!confirmed||prior!==data||panel.hidden||!settings||!authState.authenticated)return;
+  msg.textContent='正在停止服务并清除授权，请稍候…';
+  const response=await fetch('/api/license/clear',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({confirm:true,revision:prior.revision})});
+  const result=await response.json();
+  if(!response.ok||result.active!==false)throw Error(result.error||'清除失败，请刷新状态后重试');
+  selection++;
+  revision++;
+  settings=false;
+  data=null;
+  el('deviceToken').value=el('licenseFile').value='';
+  clear.hidden=true;
+  el('licenseState').textContent=el('deviceState').textContent='设备未激活';
+  el('licDays').textContent='待激活';
+  apply.textContent='验证并激活';
+  msg.textContent='';
+  dlg.append(el('deviceLicense'));
+  leaveConsole();
+  history.replaceState(null,'',location.pathname);
+  location.reload();
+ }catch(e){msg.textContent=e.message}
+ finally{clearing=false;controls.forEach(x=>x.disabled=false)}
+};
+async function submit(body){
+ const r=await fetch('/api/license',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const result=await r.json();
+ if(!r.ok)throw Error(result.error||'授权验证失败');
+ return result;
+}
+apply.onclick=async()=>{
+ if(clearing)return;
+ const token=el('deviceToken').value.trim();
+ if(!token){msg.textContent='请粘贴激活串或导入授权文件';return}
+ apply.disabled=true;
+ try{
+  const prior=data;
+  const next=await submit({token,preview:true});
+  if((settings?panel.hidden:!dlg.open)||data!==prior)return;
+  if(prior.active&&!confirm('当前授权到期时间：'+date(prior.exp)+'\n新授权到期时间：'+date(next.exp)+'\n确认替换当前授权？'))return;
+  await submit({token,replace:prior.active,previous:prior.exp});
+  el('deviceToken').value=el('licenseFile').value='';
+  await check();msg.textContent='授权已生效';
+ }catch(e){msg.textContent=e.message}finally{apply.disabled=false}
+};
+refresh();
+})();
+</script>
+<dialog id="audioAdjust" aria-labelledby="audioTitle"><form>
+<h2 id="audioTitle">高级修改</h2>
+<label>声音同步偏移 · ms</label>
+<div><input type="range" aria-label="声音偏移" name="offsetMsRange" min="-3000" max="3000" step="1"><input required type="number" aria-label="偏移毫秒" name="offsetMs" min="-3000" max="3000" step="1"></div>
+<small>负值延迟画面，正值延迟声音。</small>
+<label>音量增益 · dB</label>
+<div><input type="range" aria-label="增益" name="gainDbRange" min="-60" max="20" step="0.1"><input required type="number" aria-label="增益分贝" name="gainDb" min="-60" max="20" step="0.1"></div>
+<label><input type="checkbox" name="mute"> 静音输出</label>
+<p>保存后，在分发任务点击刷新即可应用到所有输出。切走或关播后，场景恢复原有音频设置。</p>
+<footer><button type="button" data-defaults>恢复默认</button><button type="button" data-close>取消</button><button class="primary" type="submit">保存修改</button></footer>
+</form></dialog></body></html>
