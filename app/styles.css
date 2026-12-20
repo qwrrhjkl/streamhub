@@ -8891,3 +8891,45 @@ body.is-card-reordering * {
   #layerContent #sceneWatermarkList .overlay-item {grid-template-columns:40px minmax(0,1fr)}
   #layerContent #sceneWatermarkList .overlay-item-actions {grid-column:2;justify-self:end}
 }
+
+/* Upgrade history */
+#patchHistory {
+  margin-top: 8px;
+}
+#patchHistory > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  min-height: 34px;
+  padding-inline: 6px 10px;
+  margin-inline-start: -6px;
+  border-radius: 9px;
+  color: var(--ui-ink, inherit);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+#patchHistory > summary::-webkit-details-marker { display: none; }
+#patchHistory > summary > svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--accent);
+  transition: transform 160ms ease;
+}
+#patchHistory[open] > summary > svg { transform: rotate(90deg); }
+#patchHistory > summary:hover {
+  background-color: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--accent);
+}
+#patchHistory > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #patchHistory > summary > svg { transition: none; }
+}
