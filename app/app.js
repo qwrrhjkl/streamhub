@@ -3472,7 +3472,7 @@ function renderMediaLibrary() {
   $('#mediaLibrary').innerHTML = assets.map(asset => `<article class="media-item ${asset.id === selectedMediaPreviewId ? 'active' : ''}">
     <button class="media-item-main" type="button" data-action="preview-media" data-id="${escapeHtml(asset.id)}">
       <span class="media-file-mark" aria-hidden="true"><i data-lucide="play" aria-hidden="true"></i></span>
-      <span><strong>${escapeHtml(asset.name)}</strong><small>${escapeHtml(formatMediaDuration(asset.durationSec))} · ${escapeHtml(asset.width || 0)}×${escapeHtml(asset.height || 0)} · ${escapeHtml(formatMediaBytes(asset.sizeBytes))}</small></span>
+      <span><strong title="${escapeHtml(asset.name)}">${escapeHtml(asset.name)}</strong><small>${escapeHtml(formatMediaDuration(asset.durationSec))} · ${escapeHtml(asset.width || 0)}×${escapeHtml(asset.height || 0)} · ${escapeHtml(formatMediaBytes(asset.sizeBytes))}</small></span>
     </button>
     <button class="danger" type="button" data-action="delete-media" data-id="${escapeHtml(asset.id)}">删除</button>
   </article>`).join('') || '<p class="studio-empty">还没有视频素材，请先上传。</p>';

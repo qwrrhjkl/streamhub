@@ -767,6 +767,13 @@ pre{background:#0f172a;border-radius:14px;color:#d7e3f4;max-height:560px;overflo
 .media-upload-progress{display:grid;gap:6px;margin-top:10px}.media-upload-progress-head{align-items:center;display:flex;font-size:12px;gap:12px;justify-content:space-between}.media-upload-progress-head span{min-width:0;overflow-wrap:anywhere}.media-upload-progress-head strong{font-variant-numeric:tabular-nums;white-space:nowrap}.media-upload-progress progress{accent-color:var(--ui-signal);height:8px;width:100%}
 .console-app .scene-editor,.console-app .scene-section-head,.console-app .scene-editor-head,.console-app .media-library-panel{min-width:0}.console-app .scene-editor-head>div,.console-app .scene-section-head>div{min-width:0}.console-app .scene-editor-head p,.console-app .scene-section-head p,.console-app .scene-editor label{overflow-wrap:anywhere;word-break:normal}.console-app .scene-editor input,.console-app .scene-editor select{min-width:0}
 .console-app .process-sort-control{background:var(--ui-surface-2);border:1px solid var(--ui-line);border-radius:6px;padding:3px}
+.console-app .media-item{grid-template-columns:minmax(0,1fr) auto;min-width:0}
+.console-app .media-item-main{flex:1 1 auto;grid-template-columns:40px minmax(0,1fr);min-width:0}
+.console-app .media-item-main>.media-file-mark{flex:0 0 40px;height:40px;width:40px}
+.console-app .media-item-main>span:last-child{min-width:0;overflow:hidden}
+.console-app .media-item-main strong{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.console-app .media-file-picker{border:1px solid var(--ui-line)!important;border-radius:6px;box-sizing:border-box;outline:0}
+.console-app .media-file-picker:focus-within{border-color:var(--ui-signal)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--ui-signal) 18%,transparent)}
 .console-app .media-library-head{align-items:flex-start;gap:18px}
 .console-app .media-library-title{min-width:0}
 .console-app .media-upload-actions{align-items:flex-start;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;min-width:0}
