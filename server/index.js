@@ -762,6 +762,9 @@ async function handleApi(req, res, url, {
     return json(res, 200, await manager.appendLiveMedia(pipelineId, decodeURIComponent(parts[1]), switchedAt, mediaIds));
   }
 
+  if (req.method === 'POST' && parts.length === 3 && parts[0] === 'scenes' && parts[2] === 'live-layers') {
+    return json(res,200,await require('./lib/liveLayers').update(manager,decodeURIComponent(parts[1]),await readBody(req,524288)));
+  }
   if (req.method === 'POST' && parts.length === 3 && parts[0] === 'scenes' && parts[2] === 'live-audio') {
     const {offsetMs, gainDb, mute, pipelineId, switchedAt} = await readBody(req,4096);
     const id = decodeURIComponent(parts[1]);

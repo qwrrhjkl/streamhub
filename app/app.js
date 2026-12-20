@@ -3320,7 +3320,7 @@ function sceneLocked(sceneId = selectedSceneId) {
 
 function syncSceneRailLocks() {
   for (const button of document.querySelectorAll('#sceneRail [data-action="select-scene"]')) {
-    button.closest('.scene-rail-item')?.classList.toggle('is-readonly', sceneLocked(button.dataset.id));
+    button.closest('.scene-rail-item')?.classList.toggle('is-readonly', sceneLocked(button.dataset.id) && !Object.values(state.programs||{}).some(p=>p?.sceneId===button.dataset.id && p.liveLayers));
   }
 }
 
@@ -3334,18 +3334,21 @@ function syncSceneLock() {
     item.inert=false;
     item.removeAttribute('data-locked-sibling');
   }
-  form.inert = locked && !canAppend;
+  const editable=locked && Object.values(state.programs||{}).some(p=>p?.sceneId===selectedSceneId && p.liveLayers);
+  form.toggleAttribute('data-live-layers',editable);
+  form.inert = locked && !canAppend && !editable;
   const addVideo = $('#openMediaPickerBtn');
   addVideo.classList.toggle('primary',canAppend);
-  if(canAppend){
-    // Keep the existing picker accessible without enabling any other editor fields.
-    for(let node=addVideo;node && node!==form;node=node.parentElement){
-      for(const sibling of node.parentElement.children){
-        if(sibling===node || sibling.inert)continue;
-        sibling.inert=true;
-        sibling.setAttribute('data-locked-sibling','');
+  if(canAppend || editable){
+    const allowed=[canAppend && addVideo, editable && $('#launchLayers')].filter(Boolean);
+    function lockChildren(parent){
+      for(const child of parent.children){
+        if(allowed.includes(child))continue;
+        if(allowed.some(el=>child.contains(el))) lockChildren(child);
+        else if(!child.inert){child.inert=true;child.setAttribute('data-locked-sibling','');}
       }
     }
+    lockChildren(form);
   }
   document.getElementById('advancedSceneTools')?.remove();
   $('#resetSceneBtn').hidden = locked;
@@ -3354,6 +3357,11 @@ function syncSceneLock() {
     tools.id = 'advancedSceneTools';
     tools.innerHTML = '<button type="button" disabled>仅查看</button><button type="button" class="primary">高级修改</button>';
     const id = selectedSceneId;
+    if(editable){
+      tools.firstElementChild.disabled=false;
+      tools.firstElementChild.textContent='编辑场景叠加';
+      tools.firstElementChild.onclick=()=>$('#launchLayers').click();
+    }
     tools.lastElementChild.onclick = () => openSceneAudio(id);
     form.after(tools);
     $('#saveSceneBtn').hidden = true;
@@ -3385,7 +3393,7 @@ function syncSceneLock() {
   }
   syncSceneRailLocks();
   if (locked) {
-    $('#sceneFormTitle').textContent = (canAppend?'使用中 · 可添加视频 · ':'使用中 · 仅查看 · ') + sceneDraft.name;
+    $('#sceneFormTitle').textContent = (editable?'使用中 · 可修改叠加 · ':canAppend?'使用中 · 可添加视频 · ':'使用中 · 仅查看 · ') + sceneDraft.name;
     $('#deleteSceneBtn').hidden = true;
     $('#saveSceneBtn').disabled = true;
     $('#saveSceneBtn').textContent = '仅查看';
@@ -4397,7 +4405,7 @@ async function switchSceneToProgram() {
     if (s !== studioSwitcherState) return;
     s.program = program;
     (state.programs ||= {})[s.pipelineId] = program;
-    if (sceneDraft && Boolean($('#sceneForm')?.hasAttribute('data-scene-locked')) !== sceneLocked()) renderSceneWorkspace();
+    if (sceneDraft && (Boolean($('#sceneForm')?.hasAttribute('data-scene-locked')) !== sceneLocked() || $('#sceneForm').hasAttribute('data-live-layers') !== (sceneLocked() && Object.values(state.programs||{}).some(p=>p?.sceneId===selectedSceneId && p.liveLayers)))) renderSceneWorkspace();
     else syncSceneRailLocks();
     startProgramMonitor();
     preferred = previous;
@@ -7188,7 +7196,7 @@ function renderOverlayLayoutLayers() {
 function renderOverlayLayoutEditor() {
   const kindLabel = overlayLayoutState.scene ? '场景叠加' : overlayLayoutState.kind === 'watermark' ? '画面水印' : '幻灯片';
   $('#overlayLayoutTitle').textContent = `${kindLabel}布局预览`;
-  $('#overlayLayoutAdjustBtn').textContent = overlayLayoutState.editing ? '保存' : '调节';
+  $('#overlayLayoutAdjustBtn').textContent = overlayLayoutState.editing ? (liveLayerTarget?'完成调节':'保存') : '调节';
   $('#overlayLayoutAdjustBtn').disabled = !activeOverlayLayoutItem();
   $('#overlayLayoutCanvas').classList.toggle('editing', overlayLayoutState.editing);
   renderOverlayLayoutPicker();
@@ -9120,7 +9128,52 @@ sections.forEach(section=>{
   contentBox.append(section);
 });
 contentBox.querySelector('button').onclick=()=>contentBox.close();
-launch.onclick=()=>openOverlayLayoutEditor('watermark',sceneDraft);
+let liveLayerTarget=null;
+const syncLayers=document.createElement('button');
+syncLayers.type='button';
+syncLayers.className='primary';
+syncLayers.style.marginLeft='10px';
+syncLayers.hidden=true;
+syncLayers.textContent='保存并同步到分发任务';
+$('#overlayLayoutAdjustBtn').after(syncLayers);
+launch.onclick=()=>{
+  const p=Object.values(state.programs||{}).find(x=>x?.sceneId===selectedSceneId && x.liveLayers);
+  if(sceneLocked() && !p)return showToast('当前任务暂不支持直播修改叠加');
+  if(p){
+    const scene=findScene(selectedSceneId);
+    sceneDraft=cloneSceneDraft(scene);
+    renderSceneWatermarks();
+    liveLayerTarget={id:scene.id,pipelineId:p.pipelineId,switchedAt:p.switchedAt,updatedAt:scene.updatedAt};
+    syncLayers.hidden=false;
+  }
+  openOverlayLayoutEditor('watermark',sceneDraft);
+};
+syncLayers.onclick=async()=>{
+  const target=liveLayerTarget;
+  if(!target || target.id!==selectedSceneId || overlayLayoutState.scene!==sceneDraft)return;
+  if(overlayLayoutState.editing)toggleOverlayLayoutAdjustment();
+  syncLayers.disabled=true;
+  syncLayers.textContent='正在同步…';
+  try{
+    const {watermarks,slideshow}=sceneDraft;
+    const saved=await api('/api/scenes/'+encodeURIComponent(target.id)+'/live-layers',{
+      method:'POST',body:JSON.stringify({...target,watermarks,slideshow})
+    });
+    Object.assign(findScene(target.id),saved);
+    if(target===liveLayerTarget)$('#overlayLayoutDialog').close();
+    showToast('叠加已保存并同步到分发任务');
+    await loadState();
+  }catch(e){showToast(e.message);setOverlayLayoutStatus(e.message);}
+  finally{syncLayers.disabled=false;syncLayers.textContent='保存并同步到分发任务';}
+};
+$('#overlayLayoutDialog').addEventListener('close',()=>{
+  if(liveLayerTarget?.id===selectedSceneId && liveLayerTarget){
+    sceneDraft=cloneSceneDraft(findScene(selectedSceneId));
+    renderSceneWatermarks();
+  }
+  liveLayerTarget=null;
+  syncLayers.hidden=true;
+});
 const fonts=document.createElement('select');
 fonts.id='face';
 for (const [name,value] of Object.entries({'微软雅黑':'Microsoft YaHei','黑体':'SimHei','宋体':'SimSun','楷体':'KaiTi','仿宋':'FangSong','等线':'DengXian','思源黑体':'Source Han Sans SC','Arial':'Arial','Georgia':'Georgia','Consolas':'Consolas'})) fonts.add(new Option(name,value));
@@ -9344,7 +9397,7 @@ function scenePicker(scene) {
     }
     root.append(block);
   }
-  browserRows(root,scene);
+  if(!liveLayerTarget)browserRows(root,scene);
 }
 let otherTimer;
 function showOtherLayers(){
@@ -9404,7 +9457,7 @@ $('#putText').onclick=async()=>{
   $('#putText').disabled=true;
   try {
     const image=await api('/api/watermarks',{method:'POST',body:JSON.stringify({name:'文字.png',mimeType:'image/png',data:$('#letters').toDataURL()})});
-    if(draft!==sceneDraft || sceneLocked()) return;
+    if(draft!==sceneDraft || (sceneLocked() && !liveLayerTarget)) return;
     const oldLayout=original?.layout;
     const ratio=Number(letter.pt)/Math.max(1,Number(original?.letter?.pt)||Number(letter.pt));
     const width=oldLayout ? Math.max(1,Math.min(1920,Math.round(oldLayout.width*ratio))) : Math.min(1800,$('#letters').width);
@@ -10155,7 +10208,7 @@ function startPolling() {
           for (const item of monitor.activePipelines || monitor.pipelines || []) {
             if (Object.hasOwn(item, 'program')) (state.programs ||= {})[item.pipelineId || item.id] = item.program;
           }
-          if (sceneDraft && Boolean($('#sceneForm')?.hasAttribute('data-scene-locked')) !== sceneLocked()) renderSceneWorkspace();
+          if (sceneDraft && (Boolean($('#sceneForm')?.hasAttribute('data-scene-locked')) !== sceneLocked() || $('#sceneForm').hasAttribute('data-live-layers') !== (sceneLocked() && Object.values(state.programs||{}).some(p=>p?.sceneId===selectedSceneId && p.liveLayers)))) renderSceneWorkspace();
           else if (sceneDraft) syncSceneRailLocks();
           if (!$('#inputPreviewDialog').open) {
             renderMonitor(state.monitor);

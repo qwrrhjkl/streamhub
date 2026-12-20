@@ -508,7 +508,9 @@ function visualOverlayPlan(settings, source, { resetInputTimeline = false, switc
   let sourceLabel = 'source0';
   layers.forEach((layer, index) => {
     if (layer.kind === 'slideshow-cache') inputArgs.push('-stream_loop', '-1', '-i', String(layer.path));
-    else if (layer.browser) {
+    else if (layer.liveComposite) {
+      inputArgs.push('-re','-threads','1','-thread_queue_size','1','-f','image2','-analyzeduration','1','-probesize','32','-pattern_type','none','-loop','1','-framerate','12','-i',String(layer.path));
+    } else if (layer.browser) {
       // image2 reopens the atomically replaced PNG for every frame.
       inputArgs.push('-f', 'image2', '-analyzeduration', '1', '-probesize', '32', '-pattern_type', 'none', '-loop', '1', '-framerate', '8', '-i', String(layer.path));
     } else inputArgs.push('-loop', '1', '-framerate', '1', '-i', String(layer.path));

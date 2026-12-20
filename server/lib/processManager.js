@@ -1729,10 +1729,13 @@ class ProcessManager {
     onSourceFailure = null,
     onSourceRecovered = null,
   } = {}) {
+    const layers = source.sceneId && resolveEncodingPlan(source,settings).videoEncoder !== 'copy'
+      ? require('./liveLayers').open(this.rootDir,source,settings) : null;
+    try {
     const args = buildSharedRelayArgs(
       source,
       relayTargets,
-      settings,
+      layers?.settings || settings,
       null, null, { denseStartupKeyframes: !assign && source.type === 'capture' },
     );
     const process = this.spawnFFmpeg(
@@ -1751,9 +1754,17 @@ class ProcessManager {
           || ((process, message) => this.handleSourceRecoverySignal(session, process, message)),
       },
     );
+    if (layers) {
+      process.liveLayers=layers;
+      process.exitPromise.then(layers.close);
+    }
     if (assign) session.pipelineProcess = process;
     this.startRelayMetricSampler(session, process);
     return process;
+    } catch(error) {
+      layers?.close();
+      throw error;
+    }
   }
 
   relayBufferFor(session) {
@@ -2942,7 +2953,7 @@ class ProcessManager {
 
   programState(pipelineId) {
     const session = this.sessions.get(pipelineId);
-    return session && session.program ? JSON.parse(JSON.stringify({...session.program,
+    return session && session.program ? JSON.parse(JSON.stringify({...session.program, liveLayers:Boolean(session.pipelineProcess?.liveLayers && session.status==='running'),
       ...(session.legacyAutoLevel ? {legacyAutoLevel:true} : {}),appliedAudio:{
       offsetMs:session.settings?.audio?.offsetMs ?? 0, gainDb:session.settings?.audio?.gainDb ?? 0,
       mute:session.settings?.audio?.mute === true
